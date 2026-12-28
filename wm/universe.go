@@ -43,13 +43,14 @@ type Universe struct {
 	helpBar         bool
 	enableStatusBar bool
 
-	statusTabs  []statusTab
-	prompt      *promptState
-	activityCh  chan struct{}
-	sessionName string
-	hostname    string
-	statusClock string
-	now         func() time.Time
+	statusTabs    []statusTab
+	prompt        *promptState
+	activityCh    chan struct{}
+	sessionName   string
+	hostname      string
+	statusClock   string
+	now           func() time.Time
+	defaultLayout Layout
 
 	newPane   NewPaneFunc
 	wmOpMutex *sync.Mutex
@@ -283,6 +284,16 @@ func (u *Universe) clockString() string {
 	return u.usingNow().Format("15:04")
 }
 
+func (u *Universe) SetDefaultLayout(layout Layout) {
+	u.wmOpMutex.Lock()
+	defer u.wmOpMutex.Unlock()
+	u.defaultLayout = layout
+	for _, w := range u.workspaces {
+		w.layout = layout
+	}
+	u.drawStatusBar()
+}
+
 func (u *Universe) SetSessionName(name string) {
 	u.wmOpMutex.Lock()
 	defer u.wmOpMutex.Unlock()
@@ -475,7 +486,11 @@ func (u *Universe) drawStatusBar() {
 	clock := now.Format("15:04")
 	u.statusClock = clock
 	date := now.Format("2006-01-02")
-	rightRaw := strings.TrimSpace(u.hostname + " " + clock + " " + date)
+	indicator := LayoutI3.Indicator()
+	if len(u.workspaces) > 0 {
+		indicator = u.activeWorkspace().layout.Indicator()
+	}
+	rightRaw := strings.TrimSpace(indicator + " " + u.hostname + " " + clock + " " + date)
 	rightMax := 40
 	if rightMax > rowWidth {
 		rightMax = rowWidth

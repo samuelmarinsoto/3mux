@@ -32,11 +32,13 @@ type CompiledConfig struct {
 	modeBindings   map[string]map[string]func(*wm.Universe)
 
 	generalSettings *CompiledConfigGeneral
+	defaultLayout   wm.Layout
 }
 
 type CompiledConfigGeneral struct {
-	EnableHelpBar   bool `toml:"enable-help-bar"`
-	EnableStatusBar bool `toml:"enable-status-bar"`
+	EnableHelpBar   bool   `toml:"enable-help-bar"`
+	EnableStatusBar bool   `toml:"enable-status-bar"`
+	Layout          string `toml:"layout"`
 }
 
 func loadOrGenerateConfig() (*CompiledConfig, error) {
@@ -123,6 +125,11 @@ func compileConfig(user *UserConfig) (*CompiledConfig, error) {
 	conf.normalBindings = compileBindings(user.Keys)
 
 	conf.generalSettings = user.General
+	layout, err := wm.ParseLayout(user.General.Layout)
+	if err != nil {
+		return nil, err
+	}
+	conf.defaultLayout = layout
 
 	return conf, nil
 }
@@ -196,6 +203,8 @@ const defaultConfig = `[general]
 
 enable-help-bar = false
 enable-status-bar = true
+# Supported layouts: i3 (default), dwindle, bsp
+layout = 'i3'
 
 [keys]
 
@@ -226,6 +235,7 @@ promote-panes = ['Alt+W']
 
 toggle-fullscreen = ['Alt+Shift+F']
 toggle-search = ['Alt+/']
+cycle-layout = ['Alt+T']
 
 hide-help-bar = ['Alt+\']
 
@@ -276,6 +286,7 @@ new-workspace  = ['c']
 next-workspace = ['n']
 prev-workspace = ['p']
 kill-workspace = ['&']
+cycle-layout   = [' ']
 
 select-workspace-1 = ['1']
 select-workspace-2 = ['2']

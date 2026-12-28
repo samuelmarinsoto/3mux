@@ -48,6 +48,7 @@ func serve(sessionInfo *SessionInfo) error {
 			}()
 		}, wm.Rect{X: 0, Y: 0, W: 50, H: 20}, newPane)
 	defer u.Kill()
+	u.SetDefaultLayout(config.defaultLayout)
 	u.SetSessionName(sessionInfo.name)
 
 	titleTicker := time.NewTicker(500 * time.Millisecond)

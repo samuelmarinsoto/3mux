@@ -89,3 +89,44 @@ func TestRenameSession(t *testing.T) {
 		t.Fatalf("temp name file should not remain: %v", err)
 	}
 }
+
+func TestDefaultConfigAndInvalidLayout(t *testing.T) {
+	tmp := t.TempDir()
+	oldXDG, hadXDG := os.LookupEnv("XDG_CONFIG_HOME")
+	if err := os.Setenv("XDG_CONFIG_HOME", tmp); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if hadXDG {
+			os.Setenv("XDG_CONFIG_HOME", oldXDG)
+		} else {
+			os.Unsetenv("XDG_CONFIG_HOME")
+		}
+	})
+	dir := filepath.Join(tmp, "3mux")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(dir, "config.toml")
+	if err := ioutil.WriteFile(cfgPath, []byte(defaultConfig), 0600); err != nil {
+		t.Fatal(err)
+	}
+	conf, err := loadOrGenerateConfig()
+	if err != nil {
+		t.Fatalf("default config should parse: %v", err)
+	}
+	if conf.defaultLayout.String() != "i3" {
+		t.Fatalf("default layout = %v", conf.defaultLayout)
+	}
+	for _, name := range []string{"cycle-layout", "new-workspace", "select-workspace-1"} {
+		if _, ok := conf.normalBindings["alt+t"]; !ok && name == "cycle-layout" {
+			t.Fatalf("missing default binding for %s", name)
+		}
+	}
+	if err := ioutil.WriteFile(cfgPath, []byte("[general]\nlayout = 'bogus'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadOrGenerateConfig(); err == nil {
+		t.Fatal("expected error for invalid layout")
+	}
+}

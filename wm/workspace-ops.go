@@ -3,6 +3,7 @@ package wm
 func makeWorkspaceWithRenderer(u *Universe, number int, rect Rect, gate *workspaceRenderer, children []Node) *workspace {
 	w := &workspace{
 		number:     number,
+		layout:     u.defaultLayout,
 		newPane:    u.newPane,
 		renderer:   gate,
 		renderRect: rect,

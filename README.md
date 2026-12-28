@@ -11,6 +11,8 @@
 * workspaces (like tmux windows / sway workspaces)
   * numbered, auto-titled tabs in the status bar
   * switch by key or click, move panes between workspaces
+* tiling layouts: i3, dwindle and bsp (switch with <kbd>Alt+T</kbd>, indicator in status bar)
+* mouse support inside panes for mouse-aware applications (nnn, micro, etc.)
 * session management
   * tmux-style auto-numbered sessions
   * rename, list, attach, detach and kill from the CLI
@@ -53,6 +55,7 @@ Running bare `3mux` from inside a 3mux pane asks whether to detach. The status b
 |<kbd>Alt+Shift+N</kbd> | Move selected pane to a new workspace
 |<kbd>Alt+Shift+M</kbd> | Move selected pane to an existing workspace (pick with <kbd>[</kbd>/<kbd>]</kbd> or digits, Enter confirms, Esc cancels)
 |<kbd>Alt+Shift+F</kbd> | Make the selected pane fullscreen. Useful for copying text
+|<kbd>Alt+T</kbd> | Cycle workspace layout: i3 → dwindle → bsp (indicator `[3]`/`[d]`/`[b]` left of hostname)
 |<kbd>Alt+&larr;/&darr;/&uarr;/&rarr;</kbd><br><kbd>Alt+h/j/k/l</kbd> | Select an adjacent pane
 |<kbd>Alt+Shift+&larr;/&darr;/&uarr;/&rarr;</kbd><br><kbd>Alt+Shift+h/j/k/l</kbd> | Move the selected pane
 |<kbd>Alt+R</kbd> | Enter resize mode. Resize selected pane with arrow keys or <kbd>h/j/k/l</kbd>. Exit using any other key(s)
@@ -117,7 +120,7 @@ Preferences > Profiles > Keys > Option Key > Esc+
 
 ### Miscellaneous
 
-3mux searches `XDG_CONFIG_HOME` to find its config. If it cannot, it writes a config to `~/.config/3mux/config.toml` upon the first run. Modifiers in shortcuts (e.g. `Alt`) are case-insensitive. Existing config files are not merged with new defaults, so add the new workspace bindings manually if you already have a `config.toml`.
+3mux searches `XDG_CONFIG_HOME` to find its config. If it cannot, it writes a config to `~/.config/3mux/config.toml` upon the first run. Modifiers in shortcuts (e.g. `Alt`) are case-insensitive. Existing config files are not merged with new defaults, so add the new workspace bindings manually if you already have a `config.toml`. The default layout is set with `layout = 'i3'` under `[general]` (values: `i3`, `dwindle`, `bsp`); `cycle-layout` in `[keys]` or `[modes.tmux]` switches it. Mouse clicks and wheel events are forwarded to applications that enable mouse reporting (such as nnn and micro); otherwise they select panes, resize borders and scroll scrollback as before.
 
 You can detect if you're running a script inside 3mux by checking if `THREEMUX` is equal to `1`.
 

@@ -222,3 +222,6 @@ func (p *FakePane) SetRenderer(renderer ecma48.Renderer) {
 }
 func (p *FakePane) SetActivityHandler(fn func()) {
 }
+func (p *FakePane) HandleMouse(x, y int, event ecma48.Parsed) bool {
+	return false
+}

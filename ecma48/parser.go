@@ -318,46 +318,61 @@ func (p *Parser) dispatchCsi() {
 	// fmt.Printf("\r\x1b[K? CSI %s %s", p.params, string(p.final))
 	switch p.intermediate {
 	case "<":
-		seq := parseSemicolonNumSeq(p.params, 1)
-
-		switch seq[0] {
-		case 0:
-			if len(seq) > 2 {
-				switch p.final {
-				case 'M':
-					p.out <- p.wrap(MouseDown{X: seq[1] - 1, Y: seq[2] - 1})
-				case 'm':
-					p.out <- p.wrap(MouseUp{X: seq[1] - 1, Y: seq[2] - 1})
-				default:
-					p.out <- p.wrap(Unrecognized("Mouse"))
-				}
+		seq := parseSemicolonNumSeq(p.params, 0)
+		if len(seq) < 3 {
+			p.out <- p.wrap(Unrecognized("Mouse"))
+			break
+		}
+		pb := seq[0]
+		x := seq[1] - 1
+		y := seq[2] - 1
+		shift := pb&4 != 0
+		alt := pb&8 != 0
+		ctrl := pb&16 != 0
+		motion := pb&32 != 0
+		wheel := pb&64 != 0
+		button := pb & 3
+		if wheel {
+			switch button {
+			case 0:
+				p.out <- p.wrap(ScrollUp{X: x, Y: y, Shift: shift, Alt: alt, Ctrl: ctrl})
+			case 1:
+				p.out <- p.wrap(ScrollDown{X: x, Y: y, Shift: shift, Alt: alt, Ctrl: ctrl})
+			default:
+				p.out <- p.wrap(Unrecognized("Mouse"))
 			}
-		case 32:
-			if len(seq) > 2 {
-				p.out <- p.wrap(MouseDrag{X: seq[1] - 1, Y: seq[2] - 1})
+		} else if motion {
+			if p.final == 'M' {
+				p.out <- p.wrap(MouseDrag{X: x, Y: y, Button: button, Shift: shift, Alt: alt, Ctrl: ctrl})
+			} else {
+				p.out <- p.wrap(Unrecognized("Mouse"))
 			}
-		case 64:
-			p.out <- p.wrap(ScrollDown(1))
-		case 65:
-			p.out <- p.wrap(ScrollUp(1))
-		default:
-			// p.out <- p.wrap(Unrecognized("Mouse"))
+		} else if p.final == 'M' {
+			p.out <- p.wrap(MouseDown{X: x, Y: y, Button: button, Shift: shift, Alt: alt, Ctrl: ctrl})
+		} else if p.final == 'm' {
+			p.out <- p.wrap(MouseUp{X: x, Y: y, Button: button, Shift: shift, Alt: alt, Ctrl: ctrl})
+		} else {
+			p.out <- p.wrap(Unrecognized("Mouse"))
 		}
 	case "?":
 		switch p.final {
-		case 'h': // DECSET
-			i, err := strconv.Atoi(p.params)
-			if err == nil {
-				p.out <- p.wrap(PrivateDEC{On: true, Code: i})
-			} else {
-				p.out <- p.wrap(Unrecognized("DECSET"))
+		case 'h', 'l': // DECSET / DECRST
+			on := p.final == 'h'
+			seq := parseSemicolonNumSeq(p.params, 0)
+			valid := false
+			for _, code := range seq {
+				if code <= 0 {
+					continue
+				}
+				valid = true
+				p.out <- p.wrap(PrivateDEC{On: on, Code: code})
 			}
-		case 'l': // DECRST
-			i, err := strconv.Atoi(p.params)
-			if err == nil {
-				p.out <- p.wrap(PrivateDEC{On: false, Code: i})
-			} else {
-				p.out <- p.wrap(Unrecognized("DECRST"))
+			if !valid {
+				if on {
+					p.out <- p.wrap(Unrecognized("DECSET"))
+				} else {
+					p.out <- p.wrap(Unrecognized("DECRST"))
+				}
 			}
 		default:
 			p.out <- p.wrap(Unrecognized("DEC Private Mode"))

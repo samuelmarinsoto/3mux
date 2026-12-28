@@ -48,21 +48,22 @@ type testPane struct {
 func (p *testPane) SetRenderRect(fullscreen bool, x, y, w, h int) {
 	p.rect = Rect{X: x, Y: y, W: w, H: h}
 }
-func (p *testPane) GetRenderRect() Rect            { return p.rect }
-func (p *testPane) Serialize() string              { return fmt.Sprintf("P%d", p.id) }
-func (p *testPane) SetPaused(paused bool)          { p.paused = paused }
-func (p *testPane) SetDeathHandler(fn func(error)) { p.death = fn }
-func (p *testPane) Kill()                          { p.dead = true }
-func (p *testPane) IsDead() bool                   { return p.dead }
-func (p *testPane) UpdateSelection(sel bool)       {}
-func (p *testPane) ToggleSearch()                  {}
-func (p *testPane) ScrollUp()                      {}
-func (p *testPane) ScrollDown()                    {}
-func (p *testPane) HandleStdin(ecma48.Output)      {}
-func (p *testPane) Title() string                  { return p.title }
-func (p *testPane) WorkingDir() string             { return p.cwd }
-func (p *testPane) SetRenderer(r ecma48.Renderer)  { p.renderer = r }
-func (p *testPane) SetActivityHandler(fn func())   {}
+func (p *testPane) GetRenderRect() Rect                            { return p.rect }
+func (p *testPane) Serialize() string                              { return fmt.Sprintf("P%d", p.id) }
+func (p *testPane) SetPaused(paused bool)                          { p.paused = paused }
+func (p *testPane) SetDeathHandler(fn func(error))                 { p.death = fn }
+func (p *testPane) Kill()                                          { p.dead = true }
+func (p *testPane) IsDead() bool                                   { return p.dead }
+func (p *testPane) UpdateSelection(sel bool)                       {}
+func (p *testPane) ToggleSearch()                                  {}
+func (p *testPane) ScrollUp()                                      {}
+func (p *testPane) ScrollDown()                                    {}
+func (p *testPane) HandleStdin(ecma48.Output)                      {}
+func (p *testPane) Title() string                                  { return p.title }
+func (p *testPane) WorkingDir() string                             { return p.cwd }
+func (p *testPane) SetRenderer(r ecma48.Renderer)                  { p.renderer = r }
+func (p *testPane) SetActivityHandler(fn func())                   {}
+func (p *testPane) HandleMouse(x, y int, event ecma48.Parsed) bool { return false }
 
 var nextID int
 
@@ -430,7 +431,7 @@ func TestStatusBarCapsAndTruncation(t *testing.T) {
 	if string(left) != "[ssssss..." {
 		t.Fatalf("left cap wrong: %q", string(left))
 	}
-	rightRaw := strings.Repeat("h", 60) + " 03:05 2026-12-27"
+	rightRaw := "[3] " + strings.Repeat("h", 60) + " 03:05 2026-12-27"
 	expectedRight := string([]rune(rightRaw)[:37]) + "..."
 	if got := string([]rune(row)[40:]); got != expectedRight {
 		t.Fatalf("right cap wrong: %q", got)
@@ -512,5 +513,134 @@ func TestStatusBarShowsMarkersInRow(t *testing.T) {
 	}
 	if !strings.Contains(row, "4:") || !strings.Contains(row, "*") {
 		t.Fatalf("expected active workspace visible: %q", row)
+	}
+}
+
+func TestStatusBarLayoutIndicatorAndCycle(t *testing.T) {
+	u := newTestUniverse()
+	u.helpBar = false
+	u.hostname = "host"
+	u.now = func() time.Time { return time.Date(2026, 12, 27, 3, 5, 0, 0, time.UTC) }
+	u.SetSessionName("s")
+	u.SetRenderRect(0, 0, 80, 24)
+	r := u.renderer.(*testRenderer)
+
+	row := r.row(23, 0, 80)
+	if !strings.Contains(row, "[3] host 03:05 2026-12-27") {
+		t.Fatalf("missing i3 indicator: %q", row)
+	}
+	u.CycleLayout()
+	row = r.row(23, 0, 80)
+	if !strings.Contains(row, "[d] host 03:05 2026-12-27") {
+		t.Fatalf("missing dwindle indicator: %q", row)
+	}
+	u.CycleLayout()
+	row = r.row(23, 0, 80)
+	if !strings.Contains(row, "[b] host 03:05 2026-12-27") {
+		t.Fatalf("missing bsp indicator: %q", row)
+	}
+	u.CycleLayout()
+	row = r.row(23, 0, 80)
+	if !strings.Contains(row, "[3] host 03:05 2026-12-27") {
+		t.Fatalf("missing wrapped i3 indicator: %q", row)
+	}
+}
+
+func TestCycleLayoutRetilePreservesPanesAndSelection(t *testing.T) {
+	u := newTestUniverse()
+	u.AddPane()
+	u.AddPane() // three panes
+	before := paneIDs(u.workspaces[0])
+	selected := u.getSelectedNode()
+	if selected == nil {
+		t.Fatal("no selection")
+	}
+	u.CycleLayout() // dwindle
+	if u.workspaces[0].layout != LayoutDwindle {
+		t.Fatalf("expected dwindle layout")
+	}
+	after := paneIDs(u.workspaces[0])
+	if len(after) != len(before) {
+		t.Fatalf("panes changed: %v -> %v", before, after)
+	}
+	if u.getSelectedNode() != selected {
+		t.Fatal("selection not preserved")
+	}
+	root := u.workspaces[0].contents
+	if len(root.elements) != 2 {
+		t.Fatalf("dwindle root should be binary: %s", u.workspaces[0].serialize())
+	}
+	if _, ok := root.elements[1].contents.(*split); !ok {
+		t.Fatalf("dwindle tree should nest the later panes: %s", u.workspaces[0].serialize())
+	}
+
+	u.CycleLayout() // bsp
+	if u.workspaces[0].layout != LayoutBSP {
+		t.Fatal("expected bsp layout")
+	}
+	if u.getSelectedNode() != selected {
+		t.Fatal("selection not preserved across bsp")
+	}
+	root = u.workspaces[0].contents
+	if len(root.elements) != 2 || root.verticallyStacked {
+		t.Fatalf("bsp root should be horizontal binary: %s", u.workspaces[0].serialize())
+	}
+	sub, ok := root.elements[1].contents.(*split)
+	if !ok || !sub.verticallyStacked || len(sub.elements) != 2 {
+		t.Fatalf("bsp second level should be vertical binary: %s", u.workspaces[0].serialize())
+	}
+
+	u.CycleLayout() // i3
+	if u.workspaces[0].layout != LayoutI3 {
+		t.Fatal("expected i3 layout")
+	}
+	root = u.workspaces[0].contents
+	if root.verticallyStacked || len(root.elements) != 3 {
+		t.Fatalf("i3 should flatten into one horizontal row: %s", u.workspaces[0].serialize())
+	}
+}
+
+func TestDefaultLayoutAddPane(t *testing.T) {
+	u := newTestUniverse()
+	u.SetDefaultLayout(LayoutBSP)
+	u.NewWorkspace()
+	if u.workspaces[1].layout != LayoutBSP {
+		t.Fatal("new workspace should inherit default layout")
+	}
+	u.AddPane()
+	u.AddPane()
+	root := u.workspaces[1].contents
+	if len(root.elements) != 2 || root.verticallyStacked {
+		t.Fatalf("bsp root: %s", u.workspaces[1].serialize())
+	}
+	sub, ok := root.elements[1].contents.(*split)
+	if !ok || !sub.verticallyStacked {
+		t.Fatalf("bsp depth1 should be vertical: %s", u.workspaces[1].serialize())
+	}
+}
+
+func TestParseLayoutAndIndicators(t *testing.T) {
+	cases := []struct {
+		in   string
+		want Layout
+		ind  string
+	}{
+		{"", LayoutI3, "[3]"},
+		{"i3", LayoutI3, "[3]"},
+		{"dwindle", LayoutDwindle, "[d]"},
+		{"Dwindle", LayoutDwindle, "[d]"},
+		{"bsp", LayoutBSP, "[b]"},
+	}
+	for _, tc := range cases {
+		got, err := ParseLayout(tc.in)
+		if err != nil || got != tc.want {
+			t.Fatalf("ParseLayout(%q) = %v, %v", tc.in, got, err)
+		}
+		if got.Indicator() != tc.ind {
+			t.Fatalf("indicator for %v = %q", got, got.Indicator())
+		}
+	}
+	if _, err := ParseLayout("unknown"); err == nil {
+		t.Fatal("expected error for unknown layout")
 	}
 }

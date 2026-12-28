@@ -25,7 +25,12 @@ func (s *workspace) addPane() error {
 	if s.doFullscreen {
 		return errors.New("cannot add pane while one is fullscreen")
 	}
-	s.contents.addPane()
+	switch s.layout {
+	case LayoutDwindle, LayoutBSP:
+		s.contents.addPaneBinary(s.layout)
+	default:
+		s.contents.addPane()
+	}
 	return nil
 }
 

@@ -92,6 +92,23 @@ func (t *Pane) SetRenderer(renderer ecma48.Renderer) {
 	}
 }
 
+func (t *Pane) HandleMouse(x, y int, event ecma48.Parsed) bool {
+	if t.vterm == nil || t.ptmx == nil {
+		return false
+	}
+	if t.searchMode {
+		return false
+	}
+	data := t.vterm.EncodeMouse(x, y, event)
+	if len(data) == 0 {
+		return false
+	}
+	if _, err := t.ptmx.Write(data); err != nil {
+		return false
+	}
+	return true
+}
+
 func (t *Pane) SetActivityHandler(fn func()) {
 	t.activityMu.Lock()
 	t.activityHandler = fn

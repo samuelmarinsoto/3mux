@@ -24,6 +24,7 @@ SHORTCUTS:
 	Alt+Shift+Q       Close pane
 	Alt+Shift+W       Close workspace
 	Alt+Shift+F       Make pane fullscreen
+	Alt+T             Cycle tiling layout (i3/dwindle/bsp)
 	Alt+Shift+Arrow   Move pane
 	Alt+Arrow         Move selection
 	Alt+[ / Alt+]     Previous / next workspace

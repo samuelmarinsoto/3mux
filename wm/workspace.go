@@ -37,6 +37,7 @@ func (r *workspaceRenderer) HardRefresh() {
 type workspace struct {
 	number       int
 	title        string
+	layout       Layout
 	contents     *split
 	doFullscreen bool
 	renderer     *workspaceRenderer
@@ -51,6 +52,7 @@ func makeWorkspace(renderer ecma48.Renderer, u *Universe, number int, renderRect
 	gate := &workspaceRenderer{parent: renderer}
 	w := &workspace{
 		number:       number,
+		layout:       u.defaultLayout,
 		doFullscreen: false,
 		newPane:      newPane,
 		renderer:     gate,
@@ -62,7 +64,7 @@ func makeWorkspace(renderer ecma48.Renderer, u *Universe, number int, renderRect
 }
 
 func (s *workspace) serialize() string {
-	return fmt.Sprintf("Workspace[%d](%s)", s.number, s.contents.Serialize())
+	return fmt.Sprintf("Workspace[%d:%s](%s)", s.number, s.layout.String(), s.contents.Serialize())
 }
 
 func (s *workspace) setRenderRect(x, y, w, h int) {

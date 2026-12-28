@@ -46,6 +46,7 @@ type Node interface {
 	WorkingDir() string
 	SetRenderer(ecma48.Renderer)
 	SetActivityHandler(func())
+	HandleMouse(x, y int, event ecma48.Parsed) bool
 }
 
 type Container interface {
@@ -108,6 +109,8 @@ var FuncNames = map[string]func(*Universe){
 
 	"cycle-selection-forward":  func(u *Universe) { u.CycleSelection(true) },
 	"cycle-selection-backward": func(u *Universe) { u.CycleSelection(false) },
+
+	"cycle-layout": func(u *Universe) { u.CycleLayout() },
 }
 
 func init() {

@@ -177,18 +177,30 @@ type StyleForeground Color
 
 type StyleBackground Color
 
-type ScrollDown int
+type ScrollDown struct {
+	X, Y             int
+	Shift, Alt, Ctrl bool
+}
 
-type ScrollUp int
+type ScrollUp struct {
+	X, Y             int
+	Shift, Alt, Ctrl bool
+}
 
 type MouseDown struct {
-	X, Y int
+	X, Y             int
+	Button           int
+	Shift, Alt, Ctrl bool
 }
 
 type MouseUp struct {
-	X, Y int
+	X, Y             int
+	Button           int
+	Shift, Alt, Ctrl bool
 }
 
 type MouseDrag struct {
-	X, Y int
+	X, Y             int
+	Button           int
+	Shift, Alt, Ctrl bool
 }

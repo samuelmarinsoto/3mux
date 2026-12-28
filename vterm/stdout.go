@@ -147,6 +147,17 @@ func (v *VTerm) ProcessStdout(input *bufio.Reader) {
 							v.forceRefreshCursor()
 						}
 					}
+				case 9, 1000:
+					v.mouseNormal = x.On
+				case 1002:
+					v.mouseButton = x.On
+				case 1003:
+					v.mouseAny = x.On
+				case 1005:
+				case 1006:
+					v.mouseSGR = x.On
+				case 1015, 1004, 1, 7, 12, 25, 1034, 2004:
+					// recognized but not acted upon
 				default:
 					log.Printf("Unrecognized DEC Private Mode: %d", x.Code)
 				}

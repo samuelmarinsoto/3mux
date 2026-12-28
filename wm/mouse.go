@@ -1,5 +1,7 @@
 package wm
 
+import "github.com/aaronjanse/3mux/ecma48"
+
 func (u *Universe) SelectAtCoords(x, y int) {
 	if len(u.workspaces) == 0 || u.workspaces[u.selectionIdx].doFullscreen {
 		return
@@ -99,4 +101,74 @@ func (s *split) dragBorder(x1, y1, x2, y2 int) {
 			return
 		}
 	}
+}
+
+func (s *split) nodeAtCoords(x, y int) (Node, int, int) {
+	for _, e := range s.elements {
+		r := e.contents.GetRenderRect()
+		if x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H {
+			if sub, ok := e.contents.(*split); ok {
+				return sub.nodeAtCoords(x, y)
+			}
+			return e.contents, x - r.X, y - r.Y
+		}
+	}
+	return nil, 0, 0
+}
+
+func (s *split) onDivider(x, y int) bool {
+	for idx, e := range s.elements {
+		r := e.contents.GetRenderRect()
+		if !s.verticallyStacked {
+			if idx+1 < len(s.elements) && x == r.X+r.W && y >= r.Y && y < r.Y+r.H {
+				return true
+			}
+		} else {
+			if idx+1 < len(s.elements) && y == r.Y+r.H && x >= r.X && x < r.X+r.W {
+				return true
+			}
+		}
+		if x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H {
+			if sub, ok := e.contents.(*split); ok && sub.onDivider(x, y) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (u *Universe) OnDivider(x, y int) bool {
+	if len(u.workspaces) == 0 {
+		return false
+	}
+	w := u.activeWorkspace()
+	if w.doFullscreen {
+		return false
+	}
+	return w.contents.onDivider(x, y)
+}
+
+func (u *Universe) ForwardMouse(x, y int, event ecma48.Parsed) bool {
+	u.wmOpMutex.Lock()
+	defer u.wmOpMutex.Unlock()
+	if len(u.workspaces) == 0 {
+		return false
+	}
+	w := u.activeWorkspace()
+	var node Node
+	var lx, ly int
+	if w.doFullscreen {
+		node = w.getSelectedNode()
+		if node == nil {
+			return false
+		}
+		r := node.GetRenderRect()
+		lx, ly = x-r.X, y-r.Y
+	} else {
+		node, lx, ly = w.contents.nodeAtCoords(x, y)
+	}
+	if node == nil || lx < 0 || ly < 0 {
+		return false
+	}
+	return node.HandleMouse(lx, ly, event)
 }

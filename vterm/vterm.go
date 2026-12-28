@@ -60,6 +60,11 @@ type VTerm struct {
 	DebugSlowMode bool
 
 	OnOutput func()
+
+	mouseNormal bool
+	mouseButton bool
+	mouseAny    bool
+	mouseSGR    bool
 }
 
 // NewVTerm returns a VTerm ready to be used by its exported methods

@@ -67,6 +67,10 @@ func (s *split) SetRenderer(renderer ecma48.Renderer) {
 
 func (s *split) SetActivityHandler(fn func()) {}
 
+func (s *split) HandleMouse(x, y int, event ecma48.Parsed) bool {
+	return false
+}
+
 func (s *split) IsDead() bool {
 	return s.Dead
 }

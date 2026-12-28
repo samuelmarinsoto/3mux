@@ -9,6 +9,7 @@ import (
 
 var mouseDownX, mouseDownY int
 var mouseDownOnStatus bool
+var mouseDownOnDivider bool
 
 // seiveMouseEvents processes mouse events and returns true if the data should *not* be passed downstream
 func seiveMouseEvents(u *wm.Universe, human string, obj ecma48.Output) bool {
@@ -16,23 +17,39 @@ func seiveMouseEvents(u *wm.Universe, human string, obj ecma48.Output) bool {
 	case ecma48.MouseDown:
 		mouseDownX = ev.X
 		mouseDownY = ev.Y
+		mouseDownOnStatus = false
+		mouseDownOnDivider = false
 		if u.SelectWorkspaceAtCoords(ev.X, ev.Y) {
 			mouseDownOnStatus = true
 			return true
 		}
-		mouseDownOnStatus = false
-		u.SelectAtCoords(ev.X, ev.Y)
-	case ecma48.MouseUp:
-		if !mouseDownOnStatus {
-			u.DragBorder(mouseDownX, mouseDownY, ev.X, ev.Y)
+		if u.OnDivider(ev.X, ev.Y) {
+			mouseDownOnDivider = true
+			return true
 		}
-		mouseDownOnStatus = false
+		u.SelectAtCoords(ev.X, ev.Y)
+		u.ForwardMouse(ev.X, ev.Y, ev)
+	case ecma48.MouseUp:
+		if mouseDownOnStatus {
+			mouseDownOnStatus = false
+		} else if mouseDownOnDivider {
+			u.DragBorder(mouseDownX, mouseDownY, ev.X, ev.Y)
+			mouseDownOnDivider = false
+		} else {
+			u.ForwardMouse(ev.X, ev.Y, ev)
+		}
 	case ecma48.MouseDrag:
-		// do nothing
+		if !mouseDownOnStatus && !mouseDownOnDivider {
+			u.ForwardMouse(ev.X, ev.Y, ev)
+		}
 	case ecma48.ScrollUp:
-		u.ScrollUp()
+		if !u.ForwardMouse(ev.X, ev.Y, ev) {
+			u.ScrollUp()
+		}
 	case ecma48.ScrollDown:
-		u.ScrollDown()
+		if !u.ForwardMouse(ev.X, ev.Y, ev) {
+			u.ScrollDown()
+		}
 	default:
 		return false
 	}
