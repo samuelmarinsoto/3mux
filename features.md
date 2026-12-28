@@ -71,6 +71,10 @@
 - VTerm tracks mouse-reporting DEC modes: `9`/`1000` (normal), `1002` (button-event), `1003` (any-event), and `1006` (SGR encoding), plus recognizes common non-mouse private modes without noisy logging.
 - Mouse events are encoded in SGR or legacy X10 format with pane-local 1-based coordinates and forwarded to the application in the pane under the cursor when it has enabled mouse reporting.
 - Clicking, dragging, releasing, and scrolling work inside mouse-aware programs such as nnn and micro.
+- Window-manager style pane dragging (Hyprland/bspwm-like):
+  - `Alt` + left-button drag moves the pane under the cursor; dropping it on another pane swaps their positions and focus follows the moved pane.
+  - `Alt` + right-button drag resizes the focused pane continuously along the horizontal/vertical split axes (moving right/down grows the pane, left/up shrinks it), clamped to keep neighboring panes at least one cell; PTYs and workspaces relayout live during the drag.
+  - Keyboard equivalents remain available: `Alt+Shift+Arrows` / `Alt+Shift+h/j/k/l` move panes, and `Alt+R` enters resize mode (`Arrows` or `h/j/k/l`).
 - 3mux's own mouse behavior remains for non-mouse applications and chrome:
   - Clicking a pane selects it.
   - Dragging a pane divider resizes the split.
@@ -103,6 +107,7 @@
 
 ### Configuration, Keybindings, and Developer Tooling
 
+- Existing user configs are merged with newly added default bindings by action name (missing actions receive default keys unless that key is already bound by the user; explicit empty binding lists are respected; new modes are not added if the user did not define them), so features like `cycle-layout = ['Alt+T']` work after upgrading without regenerating `config.toml`.
 - New config options/actions:
   - `[general] layout = 'i3'` (or `dwindle`/`bsp`).
   - Key actions added to `wm.FuncNames`: `new-workspace`, `kill-workspace`, `next-workspace`, `prev-workspace`, `select-workspace-1..9`, `move-workspace-left/right`, `move-pane-to-new-workspace`, `move-pane-to-workspace`, `move-pane-to-workspace-1..9`, `promote-panes`, `cycle-layout`.
@@ -110,8 +115,9 @@
 - Updated generated default config, README, in-app help text, and help bar hints for workspaces, layouts, mouse forwarding, session auto-naming, rename, and the new status bar.
 - Added `AGENTS.md` with architecture, commands, conventions, and gotchas.
 - Added unit tests:
-  - `main_test.go`: session auto-naming, rename validation/atomic update, default config parsing, invalid layout rejection.
+  - `main_test.go`: session auto-naming, rename validation/atomic update, default config parsing, invalid layout rejection, legacy-config default binding merging/conflict handling.
   - `wm/workspace_test.go`: workspace lifecycle/moves/prompts/promotion/death, status bar session/clock/caps/overflow markers/clicks, layout indicators/cycle/retiling, default layout insertion, layout parsing.
+  - `wm/pane_drag_test.go`: Alt+mouse pane move/swap and horizontal/vertical resize behavior.
   - `vterm/mouse_test.go`: SGR and legacy mouse encoding with modifiers/drag/wheel modes.
 - Fixed the two pre-existing `go vet` warnings so `go vet ./...` and `go test ./...` pass cleanly.
 - Updated fuzz fakes for the new `Node` methods and actions.

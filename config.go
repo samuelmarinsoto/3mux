@@ -82,9 +82,104 @@ func loadOrGenerateConfig() (*CompiledConfig, error) {
 		return nil, fmt.Errorf("Failed to parse config TOML: %s", err)
 	}
 
+	defaults := new(UserConfig)
+	defaults.General = new(CompiledConfigGeneral)
+	if _, err := toml.Decode(defaultConfig, &defaults); err != nil {
+		return nil, fmt.Errorf("Failed to parse default config TOML: %s", err)
+	}
+	mergeConfigDefaults(conf, defaults)
+
 	conf.General.EnableHelpBar = conf.General.EnableHelpBar || firstRun
 
 	return compileConfig(conf)
+}
+
+func configKeysFromValue(v interface{}) []string {
+	switch x := v.(type) {
+	case []string:
+		return x
+	case []interface{}:
+		out := make([]string, 0, len(x))
+		for _, item := range x {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func mergeConfigDefaults(user, defaults *UserConfig) {
+	if user.Keys == nil {
+		user.Keys = map[string][]string{}
+	}
+	usedKeys := map[string]bool{}
+	for _, keys := range user.Keys {
+		for _, key := range keys {
+			usedKeys[strings.ToLower(key)] = true
+		}
+	}
+	for action, keys := range defaults.Keys {
+		if _, exists := user.Keys[action]; exists {
+			continue
+		}
+		filtered := []string{}
+		for _, key := range keys {
+			lower := strings.ToLower(key)
+			if usedKeys[lower] {
+				continue
+			}
+			usedKeys[lower] = true
+			filtered = append(filtered, key)
+		}
+		if len(filtered) > 0 {
+			user.Keys[action] = filtered
+		}
+	}
+
+	if user.Modes == nil {
+		user.Modes = map[string]map[string]interface{}{}
+	}
+	for modeName, mode := range user.Modes {
+		defaultMode, ok := defaults.Modes[modeName]
+		if !ok {
+			continue
+		}
+		usedModeKeys := map[string]bool{}
+		for action, value := range mode {
+			if action == "mode-start" || action == "mode-sticky" {
+				continue
+			}
+			for _, key := range configKeysFromValue(value) {
+				usedModeKeys[strings.ToLower(key)] = true
+			}
+		}
+		for action, value := range defaultMode {
+			if action == "mode-start" || action == "mode-sticky" {
+				continue
+			}
+			if _, exists := mode[action]; exists {
+				continue
+			}
+			filtered := []string{}
+			for _, key := range configKeysFromValue(value) {
+				lower := strings.ToLower(key)
+				if usedModeKeys[lower] {
+					continue
+				}
+				usedModeKeys[lower] = true
+				filtered = append(filtered, key)
+			}
+			if len(filtered) > 0 {
+				arr := make([]interface{}, len(filtered))
+				for i, key := range filtered {
+					arr[i] = key
+				}
+				mode[action] = arr
+			}
+		}
+	}
 }
 
 func compileConfig(user *UserConfig) (*CompiledConfig, error) {

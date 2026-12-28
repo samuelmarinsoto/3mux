@@ -51,6 +51,7 @@ type Universe struct {
 	statusClock   string
 	now           func() time.Time
 	defaultLayout Layout
+	paneDrag      *paneDragState
 
 	newPane   NewPaneFunc
 	wmOpMutex *sync.Mutex
