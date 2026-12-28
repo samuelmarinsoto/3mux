@@ -2,16 +2,37 @@ package wm
 
 import (
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/aaronjanse/3mux/ecma48"
 )
 
-type testRenderer struct{}
+type testRenderer struct {
+	cells map[[2]int]rune
+}
 
-func (r *testRenderer) HandleCh(ch ecma48.PositionedChar) {}
-func (r *testRenderer) SetCursor(x, y int)                {}
-func (r *testRenderer) HardRefresh()                      {}
+func (r *testRenderer) HandleCh(ch ecma48.PositionedChar) {
+	if r.cells == nil {
+		r.cells = map[[2]int]rune{}
+	}
+	r.cells[[2]int{ch.X, ch.Y}] = ch.Rune
+}
+func (r *testRenderer) SetCursor(x, y int) {}
+func (r *testRenderer) HardRefresh()       { r.cells = map[[2]int]rune{} }
+
+func (r *testRenderer) row(y, x0, w int) string {
+	out := make([]rune, w)
+	for x := 0; x < w; x++ {
+		if ch, ok := r.cells[[2]int{x0 + x, y}]; ok {
+			out[x] = ch
+		} else {
+			out[x] = ' '
+		}
+	}
+	return string(out)
+}
 
 type testPane struct {
 	id       int
@@ -351,5 +372,145 @@ func TestTitleAndCwdInheritance(t *testing.T) {
 	np2 := u.getSelectedNode().(*testPane)
 	if np2.cwd != "/tmp/foo" {
 		t.Fatalf("split pane should inherit cwd, got %q", np2.cwd)
+	}
+}
+
+func TestStatusBarSessionClockAndClick(t *testing.T) {
+	u := newTestUniverse()
+	u.helpBar = false
+	u.hostname = "host"
+	u.now = func() time.Time { return time.Date(2026, 12, 27, 3, 5, 0, 0, time.UTC) }
+	u.SetRenderRect(0, 0, 80, 24)
+	u.SetSessionName("main")
+
+	r := u.renderer.(*testRenderer)
+	row := r.row(23, 0, 80)
+	if !strings.HasPrefix(row, "[main] ") {
+		t.Fatalf("missing session label: %q", row)
+	}
+	right := "host 03:05 2026-12-27"
+	if !strings.HasSuffix(row, right) {
+		t.Fatalf("missing right info %q in %q", right, row)
+	}
+	if !strings.Contains(row, "1:p1*") {
+		t.Fatalf("missing active workspace tab: %q", row)
+	}
+	// Session label and right info are not clickable tabs.
+	for _, tab := range u.statusTabs {
+		if tab.x0 < len("[main] ") || tab.x1 >= 80-len(right) {
+			t.Fatalf("tab outside middle area: %+v row=%q", tab, row)
+		}
+	}
+	if !u.SelectWorkspaceAtCoords(1, 23) {
+		t.Fatal("session label click should be consumed")
+	}
+	if u.selectionIdx != 0 {
+		t.Fatalf("session label click changed workspace: %d", u.selectionIdx)
+	}
+
+	u.now = func() time.Time { return time.Date(2026, 12, 27, 3, 6, 0, 0, time.UTC) }
+	u.RefreshStatusClock()
+	row = r.row(23, 0, 80)
+	if !strings.HasSuffix(row, "host 03:06 2026-12-27") {
+		t.Fatalf("clock did not refresh: %q", row)
+	}
+}
+
+func TestStatusBarCapsAndTruncation(t *testing.T) {
+	u := newTestUniverse()
+	u.helpBar = false
+	u.hostname = strings.Repeat("h", 60)
+	u.now = func() time.Time { return time.Date(2026, 12, 27, 3, 5, 0, 0, time.UTC) }
+	u.SetSessionName(strings.Repeat("s", 20))
+	u.SetRenderRect(0, 0, 80, 24)
+
+	r := u.renderer.(*testRenderer)
+	row := r.row(23, 0, 80)
+	left := []rune(row)[:10]
+	if string(left) != "[ssssss..." {
+		t.Fatalf("left cap wrong: %q", string(left))
+	}
+	rightRaw := strings.Repeat("h", 60) + " 03:05 2026-12-27"
+	expectedRight := string([]rune(rightRaw)[:37]) + "..."
+	if got := string([]rune(row)[40:]); got != expectedRight {
+		t.Fatalf("right cap wrong: %q", got)
+	}
+
+	// Extremely narrow: right takes what it can, left is truncated to leftover.
+	u.SetRenderRect(0, 0, 35, 24)
+	row = r.row(23, 0, 35)
+	if len([]rune(row)) != 35 {
+		t.Fatalf("narrow row width %d", len([]rune(row)))
+	}
+	if !strings.HasSuffix(row, "...") {
+		t.Fatalf("narrow right not truncated: %q", row)
+	}
+}
+
+func TestStatusBarOverflowMarkers(t *testing.T) {
+	entries := []statusTabEntry{
+		{number: 1, label: "1:aaa"},
+		{number: 2, label: "2:bbb"},
+		{number: 3, label: "3:ccc"},
+		{number: 4, label: "4:ddd"},
+		{number: 5, label: "5:eee"},
+	}
+	lo, hi, lm, rm, labels := layoutStatusTabs(entries, 2, 11)
+	if hi-lo+1 >= len(entries) {
+		t.Fatalf("expected clipping: lo=%d hi=%d", lo, hi)
+	}
+	if !lm || !rm {
+		t.Fatalf("expected both markers: lm=%v rm=%v", lm, rm)
+	}
+	if lo > 2 || hi < 2 {
+		t.Fatalf("active tab not visible: %d..%d", lo, hi)
+	}
+	w := 0
+	if lm {
+		w++
+	}
+	if rm {
+		w++
+	}
+	for i := lo; i <= hi; i++ {
+		w += runeLen(labels[i])
+		if i > lo {
+			w++
+		}
+	}
+	if w > 11 {
+		t.Fatalf("layout exceeds avail: %d", w)
+	}
+
+	// The active tab alone gets truncated if it cannot fit.
+	long := []statusTabEntry{
+		{number: 1, label: "1:verylongname"},
+		{number: 2, label: "2:otherlongname"},
+	}
+	lo, hi, _, _, labels = layoutStatusTabs(long, 0, 8)
+	if lo != 0 || hi != 0 || !strings.HasSuffix(labels[0], "...") || runeLen(labels[0]) > 7 {
+		t.Fatalf("expected truncated active tab: %d..%d %q", lo, hi, labels[0])
+	}
+}
+
+func TestStatusBarShowsMarkersInRow(t *testing.T) {
+	u := newTestUniverse()
+	u.helpBar = false
+	u.hostname = "h"
+	u.now = func() time.Time { return time.Date(2026, 12, 27, 3, 5, 0, 0, time.UTC) }
+	u.SetSessionName("s")
+	for i := 0; i < 7; i++ {
+		u.NewWorkspace()
+	}
+	u.SelectWorkspaceNumber(4)
+	u.SetRenderRect(0, 0, 45, 24)
+
+	r := u.renderer.(*testRenderer)
+	row := r.row(23, 0, 45)
+	if !strings.Contains(row, "<") || !strings.Contains(row, ">") {
+		t.Fatalf("expected overflow markers: %q", row)
+	}
+	if !strings.Contains(row, "4:") || !strings.Contains(row, "*") {
+		t.Fatalf("expected active workspace visible: %q", row)
 	}
 }

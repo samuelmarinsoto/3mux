@@ -4,7 +4,7 @@
 
 `3mux` is a terminal multiplexer (Go module `github.com/aaronjanse/3mux`) with i3-like tiling, search, scrollback, and mouse support. It is Unix/Linux/macOS only: it relies on ptys, Unix domain sockets, file-descriptor passing (`SCM_RIGHTS`), `stty`, raw terminal mode, and raw syscalls.
 
-`wm/workspace_test.go` contains focused unit tests for workspace behavior. Validation is by building, running `go test ./wm`, and running the fuzzers in `fuzz/`.
+`main_test.go` covers session auto-naming and rename logic; `wm/workspace_test.go` covers workspace behavior and status bar layout. Validation is by building, running `go test ./...`, and running the fuzzers in `fuzz/`.
 
 ## Commands
 
@@ -12,7 +12,7 @@
 go build ./...                     # builds root binary and fuzz/main.go
 go build -o 3mux .                 # build the 3mux binary
 go vet ./...                       # 2 pre-existing warnings expected (see below)
-go test ./wm                       # unit tests (full `go test ./...` trips pre-existing vet failures in root)
+go test ./...                      # unit tests (root CLI + wm status bar/workspace tests)
 gofmt -l .                         # formatting check
 cd fuzz && go run . wm             # or: go run *.go wm
 cd fuzz && go run . vterm
@@ -36,8 +36,9 @@ cd fuzz && go run . ecma48
   - `kill` connects to `kill-server.sock` and removes the session directory.
 - Session metadata lives in `$TMPDIR/3mux/<uuid>/` (`/tmp/3mux` if `TMPDIR` is unset):
   - `name` file with session name; the directory name is a 16-char lowercase alphanumeric UUID.
-  - Unix sockets: `fd.sock`, `resize.sock`, `detach-server.sock`, `kill-client.sock`, `kill-server.sock`.
+  - Unix sockets: `fd.sock`, `resize.sock`, `detach-server.sock`, `kill-client.sock`, `kill-server.sock`, `rename.sock`.
   - `logs-server.txt` receives server logs.
+- Bare `3mux` (outside a session) and `3mux new` without a name choose the lowest unused non-negative integer session name (`lowestFreeSessionName` in `main.go`) and create/attach; there is no interactive startup picker. `3mux rename <old> <new>` atomically rewrites the `name` file (via `name.tmp`) and dials `rename.sock` so the running server updates its status bar via `Universe.SetSessionName`.
 - `resize.sock` accepts a 4-byte big-endian `(width, height)` payload.
 - Nesting is refused when `THREEMUX` is set. Note: despite the README saying `THREEMUX=1`, panes are actually given `THREEMUX=<session-uuid>` (`pane/pane.go`); code only checks non-empty.
 
@@ -64,7 +65,7 @@ Keybinding matching is string-based against lowercased names compiled from confi
 - Each workspace owns a `workspaceRenderer` gate (`wm/workspace.go`) wrapping the shared renderer; only the active workspace's gate forwards `HandleCh`/`SetCursor`/`HardRefresh`. Hidden workspaces keep processing output into their VT screens/scrollback. Switching workspaces deactivates the old gate, hard-refreshes and blanks the screen, activates the new gate, then relayouts/redraws the active workspace.
 - Workspace actions live in `wm/workspace-ops.go` (create/select/cycle/reorder/kill), `wm/workspace-prompt.go` (kill confirmation and move-pane-to-workspace prompt state/key handling, routed in `serve.go` before mouse/config dispatch), `wm/pane-to-workspace.go` (move pane to new/existing workspace, promote panes; moving the last pane out respawns a fresh shell in the source workspace), and `wm/universe.go` (`RefreshWorkspaceTitles` + status-bar tab drawing/click hit regions). Pane titles/working directories come from `Node.Title()`/`Node.WorkingDir()` (implemented in `pane/` by querying the PTY foreground process group via platform helpers in `pane/proc_*.go`).
 - `NewPaneFunc` takes `(renderer, startDir)`; new panes/workspaces inherit the focused pane's working directory when available. `Pane.SetRenderer` swaps the pane's rendering target safely via `pane/renderer.go` when moving panes between workspaces. Workspace titles refresh on pane output activity (`Universe.NotifyPaneActivity` via `VTerm.OnOutput`/`Pane.SetActivityHandler`) plus the 500ms fallback ticker, so new shell titles appear immediately; `Pane.Title` suppresses the transient pre-exec comm of the forked child.
-- Workspace status bar (bottom row when `enable-status-bar`) shows tmux-style clickable tabs `N:title` / `N:title*` for the active workspace (asterisk only, no style highlight; same asterisk marker is used in the move-pane prompt). `Alt+W` promote removes the vacated source workspace; moving out the last pane respawns a shell. Pane exit closes its workspace (session exits when none remain).
+- Status bar (bottom row when `enable-status-bar`) is tmux-style: plain left `[session] ` capped at 10 columns, middle workspace tabs (`N:title` / `N:title*`, asterisk only, no style highlight; same marker in the move-pane prompt) clipped to remaining width with `<`/`>` overflow markers keeping the active tab visible, and right-aligned `hostname HH:MM YYYY-MM-DD` capped at 40 columns, local time refreshed by `Universe.RefreshStatusClock` (1s ticker, redraws only when the minute changes). Prompts replace the status row. Click hit regions (`statusTabs`) contain only visible workspace tabs; the session label and right info are not clickable. `Alt+W` promote removes the vacated source workspace; moving out the last pane respawns a shell. Pane exit closes its workspace (session exits when none remain).
 - Interfaces are in `wm/tiling.go`: `Node` (pane-like leaf: render rect, pause, kill, selection, search, scroll, stdin) and `Container` (split-like operations: add/kill pane, fullscreen, mouse coords, drag border, move/resize/cycle selection, simplify, plus `Node`). `NewPaneFunc func(ecma48.Renderer) Node` is injected so the fuzzer can substitute `FakePane`.
 - Container methods return `bubble bool` (and sometimes `superBubble`) to propagate unmatched selection/move/resize requests up the tree, mirroring i3-style directional behavior.
 - `simplify()` (`wm/simplify.go`) flattens nested splits of the same orientation, removes empty splits, and renormalizes sizes. It is called after structural changes (add/kill/move pane). `AddPane` caps siblings per split at 8.

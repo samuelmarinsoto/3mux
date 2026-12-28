@@ -2,9 +2,11 @@ package wm
 
 import (
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/aaronjanse/3mux/ecma48"
 )
@@ -41,15 +43,20 @@ type Universe struct {
 	helpBar         bool
 	enableStatusBar bool
 
-	statusTabs []statusTab
-	prompt     *promptState
-	activityCh chan struct{}
+	statusTabs  []statusTab
+	prompt      *promptState
+	activityCh  chan struct{}
+	sessionName string
+	hostname    string
+	statusClock string
+	now         func() time.Time
 
 	newPane   NewPaneFunc
 	wmOpMutex *sync.Mutex
 }
 
 func NewUniverse(renderer ecma48.Renderer, helpBar bool, enableStatusBar bool, onDeath func(error), renderRect Rect, newPane NewPaneFunc) *Universe {
+	hostname, _ := os.Hostname()
 	u := &Universe{
 		selectionIdx:    0,
 		renderRect:      renderRect,
@@ -58,6 +65,7 @@ func NewUniverse(renderer ecma48.Renderer, helpBar bool, enableStatusBar bool, o
 		helpBar:         helpBar,
 		enableStatusBar: enableStatusBar,
 		activityCh:      make(chan struct{}, 1),
+		hostname:        hostname,
 		wmOpMutex:       &sync.Mutex{},
 	}
 	u.newPane = func(renderer ecma48.Renderer, startDir string) Node {
@@ -264,6 +272,38 @@ func (u *Universe) RefreshWorkspaceTitles() {
 	}
 }
 
+func (u *Universe) usingNow() time.Time {
+	if u.now != nil {
+		return u.now()
+	}
+	return time.Now()
+}
+
+func (u *Universe) clockString() string {
+	return u.usingNow().Format("15:04")
+}
+
+func (u *Universe) SetSessionName(name string) {
+	u.wmOpMutex.Lock()
+	defer u.wmOpMutex.Unlock()
+	if u.sessionName == name {
+		return
+	}
+	u.sessionName = name
+	u.drawStatusBar()
+}
+
+func (u *Universe) RefreshStatusClock() {
+	u.wmOpMutex.Lock()
+	defer u.wmOpMutex.Unlock()
+	clock := u.clockString()
+	changed := clock != u.statusClock
+	u.statusClock = clock
+	if changed && u.enableStatusBar {
+		u.drawStatusBar()
+	}
+}
+
 func (u *Universe) blankScreenLocked() {
 	for y := 0; y < u.renderRect.H; y++ {
 		for x := 0; x < u.renderRect.W; x++ {
@@ -291,6 +331,89 @@ func (u *Universe) showWorkspaceIndexLocked(idx int, old *workspace) {
 	u.refreshRenderRect()
 }
 
+type statusTabEntry struct {
+	number int
+	label  string
+}
+
+func runeLen(s string) int {
+	return len([]rune(s))
+}
+
+func truncateRunes(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	if max <= 3 {
+		return string(r[:max])
+	}
+	return string(r[:max-3]) + "..."
+}
+
+func layoutStatusTabs(entries []statusTabEntry, active, avail int) (lo, hi int, leftMarker, rightMarker bool, labels []string) {
+	labels = make([]string, len(entries))
+	for i := range entries {
+		labels[i] = entries[i].label
+	}
+	if len(entries) == 0 || avail <= 0 {
+		return 0, -1, false, false, labels
+	}
+	if active < 0 || active >= len(entries) {
+		active = 0
+	}
+	lo, hi = active, active
+	markerCount := func(lo, hi int) int {
+		m := 0
+		if lo > 0 {
+			m++
+		}
+		if hi < len(entries)-1 {
+			m++
+		}
+		return m
+	}
+	rangeWidth := func(lo, hi int) int {
+		w := markerCount(lo, hi)
+		for i := lo; i <= hi; i++ {
+			w += runeLen(labels[i])
+		}
+		w += hi - lo
+		return w
+	}
+	if rangeWidth(lo, hi) > avail {
+		maxLabel := avail - markerCount(lo, hi)
+		if maxLabel < 1 {
+			if avail < 1 {
+				return 0, -1, false, false, labels
+			}
+			labels[lo] = truncateRunes(labels[lo], avail)
+			return lo, hi, false, false, labels
+		}
+		labels[lo] = truncateRunes(labels[lo], maxLabel)
+		return lo, hi, lo > 0, hi < len(entries)-1, labels
+	}
+	for {
+		grew := false
+		if hi+1 < len(entries) && rangeWidth(lo, hi+1) <= avail {
+			hi++
+			grew = true
+			continue
+		}
+		if lo-1 >= 0 && rangeWidth(lo-1, hi) <= avail {
+			lo--
+			grew = true
+		}
+		if !grew {
+			break
+		}
+	}
+	return lo, hi, lo > 0, hi < len(entries)-1, labels
+}
+
 func (u *Universe) drawStatusBar() {
 	if u.renderRect.W <= 0 || u.renderRect.H <= 0 {
 		u.statusTabs = nil
@@ -308,11 +431,14 @@ func (u *Universe) drawStatusBar() {
 		},
 	}
 
-	for x := 0; x < u.renderRect.W; x++ {
+	rowStart := u.renderRect.X
+	rowWidth := u.renderRect.W
+	maxX := rowStart + rowWidth
+	for x := rowStart; x < maxX; x++ {
 		u.renderer.HandleCh(ecma48.PositionedChar{
 			Rune: ' ',
 			Cursor: ecma48.Cursor{
-				X:     u.renderRect.X + x,
+				X:     x,
 				Y:     y,
 				Style: baseStyle,
 			},
@@ -328,26 +454,10 @@ func (u *Universe) drawStatusBar() {
 		return
 	}
 
-	x := u.renderRect.X
-	maxX := u.renderRect.X + u.renderRect.W
-	first := true
-	for i, ws := range u.workspaces {
-		if !first {
-			x++
+	writeAt := func(x int, text string, style ecma48.Style) {
+		for _, r := range text {
 			if x >= maxX {
-				break
-			}
-		}
-		first = false
-		label := ws.label()
-		if i == u.selectionIdx {
-			label += "*"
-		}
-		style := baseStyle
-		startX := x
-		for _, r := range label {
-			if x >= maxX {
-				break
+				return
 			}
 			u.renderer.HandleCh(ecma48.PositionedChar{
 				Rune: r,
@@ -359,13 +469,90 @@ func (u *Universe) drawStatusBar() {
 			})
 			x++
 		}
+	}
+
+	now := u.usingNow()
+	clock := now.Format("15:04")
+	u.statusClock = clock
+	date := now.Format("2006-01-02")
+	rightRaw := strings.TrimSpace(u.hostname + " " + clock + " " + date)
+	rightMax := 40
+	if rightMax > rowWidth {
+		rightMax = rowWidth
+	}
+	right := truncateRunes(rightRaw, rightMax)
+	rightX := rowStart + rowWidth - runeLen(right)
+	if len(right) > 0 {
+		writeAt(rightX, right, baseStyle)
+	}
+
+	leftRaw := ""
+	if u.sessionName != "" {
+		leftRaw = "[" + u.sessionName + "] "
+	}
+	leftAvail := rightX - rowStart
+	if leftAvail < 0 {
+		leftAvail = 0
+	}
+	leftMax := 10
+	if leftMax > leftAvail {
+		leftMax = leftAvail
+	}
+	left := truncateRunes(leftRaw, leftMax)
+	if left != "" {
+		writeAt(rowStart, left, baseStyle)
+	}
+
+	tabsStart := rowStart + runeLen(left)
+	tabsEnd := rightX
+	if tabsEnd < tabsStart {
+		tabsEnd = tabsStart
+	}
+	avail := tabsEnd - tabsStart
+	if avail <= 0 || len(u.workspaces) == 0 {
+		return
+	}
+	entries := make([]statusTabEntry, len(u.workspaces))
+	active := u.selectionIdx
+	if active < 0 {
+		active = 0
+	}
+	if active >= len(entries) {
+		active = len(entries) - 1
+	}
+	for i, ws := range u.workspaces {
+		label := ws.label()
+		if i == u.selectionIdx {
+			label += "*"
+		}
+		entries[i] = statusTabEntry{number: ws.number, label: label}
+	}
+	lo, hi, leftMarker, rightMarker, labels := layoutStatusTabs(entries, active, avail)
+	if hi < lo {
+		return
+	}
+	x := tabsStart
+	if leftMarker {
+		writeAt(x, "<", baseStyle)
+		x++
+	}
+	for i := lo; i <= hi; i++ {
+		if i > lo {
+			x++
+		}
+		startX := x
+		writeAt(x, labels[i], baseStyle)
+		x += runeLen(labels[i])
 		if x > startX {
 			u.statusTabs = append(u.statusTabs, statusTab{
-				number: ws.number,
+				number: entries[i].number,
 				x0:     startX,
 				x1:     x - 1,
 			})
 		}
+	}
+	if rightMarker {
+		writeAt(x, ">", baseStyle)
 	}
 }
 

@@ -12,14 +12,31 @@
   * numbered, auto-titled tabs in the status bar
   * switch by key or click, move panes between workspaces
 * session management
-  * optionally interactive
-  * self-documenting
+  * tmux-style auto-numbered sessions
+  * rename, list, attach, detach and kill from the CLI
+* tmux-style status bar with session name, workspace tabs, hostname and clock/date
 * search
 * scrollback
 * mouse support
   * drag to resize panes
   * click to select pane
   * scrollwheel
+
+### Sessions
+
+3mux supports multiple named sessions, each with its own workspaces and panes running in a background daemon:
+
+| Command | Description
+|--------:|:------------
+|`3mux` | Create a new session (lowest available number: `0`, `1`, `2`, ...) and attach
+|`3mux new [name]` | Create a new session with the given name, or auto-name it if omitted
+|`3mux rename <old> <new>` | Rename a session (updates attached status bars live)
+|`3mux ls` / `3mux ps` | List sessions
+|`3mux attach <name>` | Attach to a session
+|`3mux detach` | Detach from the current session
+|`3mux kill <name>` | Kill a session
+
+Running bare `3mux` from inside a 3mux pane asks whether to detach. The status bar shows `[session]` on the left, workspace tabs in the middle, and `hostname HH:MM YYYY-MM-DD` on the right (updating every minute).
 
 ### Key Bindings
 

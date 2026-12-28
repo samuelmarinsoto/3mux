@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"runtime/debug"
+	"strings"
 	"syscall"
 	"time"
 
@@ -47,9 +48,12 @@ func serve(sessionInfo *SessionInfo) error {
 			}()
 		}, wm.Rect{X: 0, Y: 0, W: 50, H: 20}, newPane)
 	defer u.Kill()
+	u.SetSessionName(sessionInfo.name)
 
 	titleTicker := time.NewTicker(500 * time.Millisecond)
 	defer titleTicker.Stop()
+	statusTicker := time.NewTicker(time.Second)
+	defer statusTicker.Stop()
 
 	stdin := make(chan ecma48.Output, 64)
 	defer close(stdin)
@@ -71,6 +75,10 @@ func serve(sessionInfo *SessionInfo) error {
 	listenResize(sessionInfo, func(width, height int) {
 		renderer.Resize(width, height)
 		u.SetRenderRect(0, 0, width, height)
+	})
+
+	listenRename(sessionInfo, func(name string) {
+		u.SetSessionName(name)
 	})
 
 	go func() {
@@ -114,6 +122,8 @@ func serve(sessionInfo *SessionInfo) error {
 			u.RefreshWorkspaceTitles()
 		case <-titleTicker.C:
 			u.RefreshWorkspaceTitles()
+		case <-statusTicker.C:
+			u.RefreshStatusClock()
 		case next := <-stdin:
 			human := humanify(next)
 			log.Println("Keypress:", human)
@@ -149,6 +159,30 @@ func serve(sessionInfo *SessionInfo) error {
 			return nil
 		}
 	}
+}
+
+func listenRename(sessionInfo *SessionInfo, callback func(string)) {
+	socket, err := net.Listen("unix", sessionInfo.renamePath)
+	if err != nil {
+		log.Println("Rename listener error:", err)
+		return
+	}
+
+	go func() {
+		for {
+			conn, err := socket.Accept()
+			if err != nil {
+				log.Println("Rename accept error:", err)
+				return
+			}
+			line, _ := bufio.NewReader(conn).ReadString('\n')
+			conn.Close()
+			name := strings.TrimSpace(line)
+			if name != "" {
+				callback(name)
+			}
+		}
+	}()
 }
 
 func listenResize(sessionInfo *SessionInfo, callback func(width, height int)) {

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"crypto/rand"
 	"flag"
 	"fmt"
@@ -11,14 +10,11 @@ import (
 	"net"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
-	"github.com/aaronjanse/3mux/ecma48"
-	"github.com/npat-efault/poller"
 	"github.com/sevlyar/go-daemon"
-	"golang.org/x/crypto/ssh/terminal"
 )
 
 type fdReader int
@@ -70,15 +66,12 @@ func main() {
 			os.Exit(1)
 		}
 
-		name, isNew := defaultPrompt()
-		if name == "" { // only happens upon Ctrl-C
+		name, err := lowestFreeSessionName()
+		if err != nil {
+			fmt.Println("Failed to choose a session name:", err)
 			os.Exit(1)
 		}
-		if isNew {
-			os.Args = []string{os.Args[0], "new", name}
-		} else {
-			os.Args = []string{os.Args[0], "attach", name}
-		}
+		os.Args = []string{os.Args[0], "new", name}
 	}
 
 	switch os.Args[1] {
@@ -141,11 +134,21 @@ func main() {
 		if parentSessionID != "" {
 			refuseNesting()
 		}
-		if len(os.Args) != 3 {
-			fmt.Println("Usage: 3mux new <name>")
+		var sessionName string
+		switch len(os.Args) {
+		case 2:
+			name, err := lowestFreeSessionName()
+			if err != nil {
+				fmt.Println("Failed to choose a session name:", err)
+				os.Exit(1)
+			}
+			sessionName = name
+		case 3:
+			sessionName = os.Args[2]
+		default:
+			fmt.Println("Usage: 3mux new [name]")
 			os.Exit(1)
 		}
-		sessionName := os.Args[2]
 
 		_, found, err := findSession(sessionName)
 		if err != nil {
@@ -176,7 +179,7 @@ func main() {
 			os.Exit(1)
 		}
 
-		os.Args[1] = "attach"
+		os.Args = []string{os.Args[0], "attach", sessionName}
 		fallthrough
 	case "attach":
 		if parentSessionID != "" {
@@ -201,6 +204,15 @@ func main() {
 			fmt.Println(err)
 			fmt.Println("See server-side logs at", path.Join(sessionInfo.path, "logs-server.txt"))
 			fmt.Printf("To manually kill this session, run `3mux kill %s`\n", sessionName)
+			os.Exit(1)
+		}
+	case "rename":
+		if len(os.Args) != 4 {
+			fmt.Println("Usage: 3mux rename <old> <new>")
+			os.Exit(1)
+		}
+		if err := renameSession(os.Args[2], os.Args[3]); err != nil {
+			fmt.Println(err)
 			os.Exit(1)
 		}
 	case "kill":
@@ -253,7 +265,7 @@ func main() {
 		}
 		detach(parentSessionID)
 	default:
-		fmt.Println(helpText)
+		fmt.Print(helpText)
 		os.Exit(1)
 	}
 }
@@ -267,6 +279,7 @@ type SessionInfo struct {
 	killServerPath string
 	detachPath     string
 	resizePath     string
+	renamePath     string
 	logsPath       string
 }
 
@@ -285,6 +298,7 @@ func elaborateSessionInfo(name string, uuid string) *SessionInfo {
 		killServerPath: path.Join(dirPath, "kill-server.sock"),
 		detachPath:     path.Join(dirPath, "detach-server.sock"),
 		resizePath:     path.Join(dirPath, "resize.sock"),
+		renamePath:     path.Join(dirPath, "rename.sock"),
 		logsPath:       path.Join(dirPath, "logs-server.txt"),
 	}
 }
@@ -354,202 +368,71 @@ func refuseNesting() {
 	os.Exit(1)
 }
 
-// returns empty name upon Ctrl-C
-func defaultPrompt() (sessionName string, isNew bool) {
-	os.MkdirAll(threemuxDir, 0755)
+func existingSessionNames() (map[string]bool, error) {
+	names := map[string]bool{}
 	children, err := ioutil.ReadDir(threemuxDir)
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
-
-	optionIdx := 0
-	options := []string{}
-	idxToDir := map[int]string{}
-
-	for idx, child := range children {
-		dir := path.Join(threemuxDir, child.Name())
-		thisName, _ := ioutil.ReadFile(path.Join(dir, "name"))
-
-		options = append(options, strings.TrimSpace(string(thisName)))
-
-		idxToDir[idx] = dir
+	for _, child := range children {
+		namePath := path.Join(threemuxDir, child.Name(), "name")
+		nameRaw, err := ioutil.ReadFile(namePath)
+		if err != nil {
+			continue
+		}
+		names[strings.TrimSpace(string(nameRaw))] = true
 	}
+	return names, nil
+}
 
-	oldState, err := terminal.MakeRaw(0)
+func lowestFreeSessionName() (string, error) {
+	names, err := existingSessionNames()
 	if err != nil {
-		panic(err)
+		return "", err
 	}
-	defer terminal.Restore(0, oldState)
-	defer fmt.Print("\x1b[m")
-
-	stdin := make(chan ecma48.Output, 64)
-	defer close(stdin)
-
-	parser := ecma48.NewParser(true)
-	pollerIn, _ := poller.NewFD(int(os.Stdin.Fd()))
-
-	go parser.Parse(bufio.NewReader(pollerIn), stdin)
-	defer func() {
-		parser.Shutdown <- nil
-		// don't close because we need stdin to be available for the daemon later
-		pollerIn.SetReadDeadline(time.Now())
-	}()
-
-	if len(options) == 0 {
-		isNew = true
-		sessionName = promptNewSessionName(options, stdin)
-		return
-	} else {
-		fmt.Print("Attach to an existing session or create a new one:\r\n")
-
-		// fmt.Print("\x1b[?25l") // hide cursor
-
-		fmt.Print("\x1b[1;36m> " + options[0] + "\x1b[39;2m\r\n")
-
-		for _, option := range options[1:] {
-			fmt.Print("  " + option + "\x1b[39m\r\n")
-		}
-
-		fmt.Print("+ create new session\r")
-		fmt.Printf("\x1b[%dA", len(options))
-		fmt.Printf("\x1b[m")
-
-		clearOptions := func() {
-			fmt.Printf("\r\x1b[%dB", len(options)-optionIdx)
-			for i := 0; i < len(options)+1; i++ {
-				fmt.Print("\x1b[K\x1b[A")
-			}
-			fmt.Print("\x1b[K")
-		}
-
-		for {
-			next := <-stdin
-			if len(next.Raw) == 1 {
-				switch next.Raw[0] {
-				case 13:
-					clearOptions()
-					if optionIdx == len(options) {
-						isNew = true
-						sessionName = promptNewSessionName(options, stdin)
-						return
-					} else if optionIdx < len(options) {
-						sessionName = options[optionIdx]
-						return
-					}
-				case 3:
-					clearOptions()
-					return
-				}
-			}
-			switch x := next.Parsed.(type) {
-			case ecma48.CursorMovement:
-				switch x.Direction {
-				case ecma48.Up:
-					if optionIdx > 0 {
-						if optionIdx == len(options) {
-							fmt.Print("\r+ create new session\r")
-						} else {
-							fmt.Print("\r  " + options[optionIdx] + "\r")
-						}
-						optionIdx--
-						fmt.Print("\x1b[1A")
-						fmt.Print("\x1b[22;1;36m> " + options[optionIdx] + "\x1b[39;2m\r")
-					}
-				case ecma48.Down:
-					if optionIdx < len(options) {
-						fmt.Print("\r  " + options[optionIdx] + "\r\n")
-						optionIdx++
-						if optionIdx == len(options) {
-							fmt.Print("\x1b[22;1;36m+ create new session\x1b[39;2m\r")
-						} else {
-							fmt.Print("\x1b[22;1;36m> " + options[optionIdx] + "\x1b[39;2m\r")
-						}
-					}
-				}
-			}
+	for i := 0; ; i++ {
+		candidate := strconv.Itoa(i)
+		if !names[candidate] {
+			return candidate, nil
 		}
 	}
 }
 
-func promptNewSessionName(existing []string, stdin chan ecma48.Output) string {
-	problem := ""
-	for {
-		fmt.Print("\x1b[22mName of new session:\r\n")
-		fmt.Print("\x1b[22;36m? \x1b[m")
-		fmt.Print(problem)
-		fmt.Print("\r\x1b[2C")
-
-		name := surveyName(stdin)
-		if name == "" {
-			return ""
-		}
-
-		for _, existingName := range existing {
-			if name == existingName {
-				problem = "session names must be unique"
-				continue
-			}
-		}
-
-		return name
+func renameSession(oldName, newName string) error {
+	newName = strings.TrimSpace(newName)
+	if newName == "" {
+		return fmt.Errorf("New session name must not be empty.")
 	}
-}
-
-func surveyName(stdin chan ecma48.Output) string {
-	defer fmt.Print("\r\x1b[K\x1b[A\x1b[K")
-	idx := 0
-	out := ""
-	for {
-		next := <-stdin
-		if len(next.Raw) == 1 {
-			switch next.Raw[0] {
-			case 0:
-				continue
-			case 3:
-				return ""
-			case 13:
-				if out != "" {
-					return strings.TrimSpace(out)
-				}
-			}
-		}
-		switch x := next.Parsed.(type) {
-		case ecma48.Char:
-			fmt.Print(string(x.Rune))
-			fmt.Print(string(out[idx:]))
-			le := len(out[idx:])
-			if le > 0 {
-				fmt.Printf("\x1b[%dD", le)
-			}
-			out = out[:idx] + string(x.Rune) + out[idx:]
-			// fmt.Print("[", (out, idx, "]")
-			idx++
-		case ecma48.Backspace:
-			if idx > 0 {
-				out = out[:idx-1] + out[idx:]
-				idx--
-				fmt.Print("\b\x1b[K" + string(out[idx:]))
-				le := len(out[idx:])
-				if le > 0 {
-					fmt.Printf("\x1b[%dD", le)
-				}
-				// }
-			}
-		case ecma48.CursorMovement:
-			switch x.Direction {
-			case ecma48.Left:
-				if idx > 0 {
-					fmt.Print("\x1b[1D")
-					idx--
-				}
-			case ecma48.Right:
-				if idx < len(out) {
-					fmt.Print("\x1b[1C")
-					idx++
-				}
-			}
-		}
+	sessionInfo, found, err := findSession(oldName)
+	if err != nil {
+		return fmt.Errorf("Error while querying sessions: %s", err)
 	}
+	if !found {
+		return fmt.Errorf("Failed to find session with name: %s", oldName)
+	}
+	if newName == oldName {
+		return nil
+	}
+	if _, exists, err := findSession(newName); err != nil {
+		return fmt.Errorf("Error while querying sessions: %s", err)
+	} else if exists {
+		return fmt.Errorf("Session with this name already exists: %s", newName)
+	}
+
+	namePath := path.Join(sessionInfo.path, "name")
+	tmpPath := path.Join(sessionInfo.path, "name.tmp")
+	if err := ioutil.WriteFile(tmpPath, []byte(newName), 0600); err != nil {
+		return fmt.Errorf("Failed to rename session: %s", err)
+	}
+	if err := os.Rename(tmpPath, namePath); err != nil {
+		os.Remove(tmpPath)
+		return fmt.Errorf("Failed to rename session: %s", err)
+	}
+	if conn, err := net.Dial("unix", sessionInfo.renamePath); err == nil {
+		_, _ = conn.Write([]byte(newName + "\n"))
+		conn.Close()
+	}
+	return nil
 }
 
 // log2(36^16) = 82 bits of entropy should be enough
