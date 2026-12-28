@@ -8,6 +8,9 @@ func (u *Universe) AddPane() error {
 	u.wmOpMutex.Lock()
 	defer u.wmOpMutex.Unlock()
 
+	if len(u.workspaces) == 0 {
+		return nil
+	}
 	err := u.workspaces[u.selectionIdx].addPane()
 	if err != nil {
 		return err
@@ -47,7 +50,7 @@ func (s *split) addPane() {
 		}
 
 		// add new child
-		createdTerm := s.newPane(s.renderer)
+		createdTerm := s.newPane(s.renderer, s.getSelectedNode().WorkingDir())
 		createdTerm.SetDeathHandler(s.handleChildDeath)
 		s.elements = append(s.elements, SizedNode{
 			size:     size,
@@ -63,6 +66,9 @@ func (u *Universe) AddPaneTmux(vert bool) error {
 	u.wmOpMutex.Lock()
 	defer u.wmOpMutex.Unlock()
 
+	if len(u.workspaces) == 0 {
+		return nil
+	}
 	err := u.workspaces[u.selectionIdx].addPaneTmux(vert)
 	if err != nil {
 		return err
@@ -89,9 +95,10 @@ func (s *split) addPaneTmux(vert bool) {
 	case Container:
 		x.addPaneTmux(vert)
 	case Node:
+		created := s.newPane(s.renderer, x.WorkingDir())
 		s.elements[s.selectionIdx].contents = newSplit(
-			s.renderer, s.u, s.handleChildDeath, x.GetRenderRect(), vert,
-			1, []Node{x, s.newPane(s.renderer)}, s.newPane,
+			s.renderer, s.u, s.w, s.handleChildDeath, x.GetRenderRect(), vert,
+			1, []Node{x, created}, s.newPane, "",
 		)
 		s.refreshRenderRect(false)
 	}

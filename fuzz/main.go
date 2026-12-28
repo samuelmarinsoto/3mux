@@ -77,7 +77,7 @@ func fuzzVTerm() {
 	}()
 
 	r := &FakeRenderer{}
-	p := pane.NewPane(r, false, "1")
+	p := pane.NewPane(r, false, "1", "")
 	p.SetDeathHandler(func(err error) {
 		panic(err)
 	})
@@ -172,13 +172,15 @@ func (r *FakeRenderer) HandleCh(ch ecma48.PositionedChar) {
 }
 func (r *FakeRenderer) SetCursor(x, y int) {
 }
+func (r *FakeRenderer) HardRefresh() {
+}
 
 type FakePane struct {
 	rect wm.Rect
 	dead bool
 }
 
-func newFakePane(renderer ecma48.Renderer) wm.Node {
+func newFakePane(renderer ecma48.Renderer, startDir string) wm.Node {
 	return &FakePane{}
 }
 func (p *FakePane) SetRenderRect(fullscreen bool, x, y, w, h int) {
@@ -209,4 +211,14 @@ func (p *FakePane) HandleStdin(ecma48.Output) {
 func (p *FakePane) UpdateSelection(selected bool) {
 }
 func (p *FakePane) SetDeathHandler(fn func(error)) {
+}
+func (p *FakePane) Title() string {
+	return ""
+}
+func (p *FakePane) WorkingDir() string {
+	return ""
+}
+func (p *FakePane) SetRenderer(renderer ecma48.Renderer) {
+}
+func (p *FakePane) SetActivityHandler(fn func()) {
 }

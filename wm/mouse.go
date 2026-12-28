@@ -1,7 +1,7 @@
 package wm
 
 func (u *Universe) SelectAtCoords(x, y int) {
-	if u.workspaces[0].doFullscreen {
+	if len(u.workspaces) == 0 || u.workspaces[u.selectionIdx].doFullscreen {
 		return
 	}
 
@@ -37,7 +37,7 @@ func (s *split) selectAtCoords(x, y int) {
 }
 
 func (u *Universe) DragBorder(x1, y1, x2, y2 int) {
-	if u.workspaces[u.selectionIdx].doFullscreen {
+	if len(u.workspaces) == 0 || u.workspaces[u.selectionIdx].doFullscreen {
 		return
 	}
 

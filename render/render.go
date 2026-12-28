@@ -146,13 +146,15 @@ func (r *Renderer) RenderViaQueue() {
 				}
 				r.currentScreen[posCh.Y][posCh.X] = pendingCh
 
-				delta := deltaMarkup(r.drawingCursor, posCh.Cursor) + string(posCh.Rune)
-				r.Write([]byte(delta))
-				r.drawingCursor = posCh.Cursor
-				if posCh.IsWide {
-					r.drawingCursor.X += 2
-				} else {
-					r.drawingCursor.X++
+				if !posCh.PrevWide {
+					delta := deltaMarkup(r.drawingCursor, posCh.Cursor) + string(posCh.Rune)
+					r.Write([]byte(delta))
+					r.drawingCursor = posCh.Cursor
+					if posCh.IsWide {
+						r.drawingCursor.X += 2
+					} else {
+						r.drawingCursor.X++
+					}
 				}
 			}
 			delta := deltaMarkup(r.drawingCursor, r.restingCursor)

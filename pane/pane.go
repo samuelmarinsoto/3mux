@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"runtime/debug"
+	"sync"
+	"time"
 
 	"github.com/aaronjanse/3mux/ecma48"
 	"github.com/aaronjanse/3mux/vterm"
@@ -21,9 +23,14 @@ type Pane struct {
 	cmd   *exec.Cmd
 	vterm *vterm.VTerm
 
-	selected   bool
-	renderRect wm.Rect
-	renderer   ecma48.Renderer
+	selected     bool
+	renderRect   wm.Rect
+	renderer     ecma48.Renderer
+	rendererSwap *rendererSwap
+
+	activityMu      sync.Mutex
+	activityHandler func()
+	lastActivity    time.Time
 
 	searchMode            bool
 	searchText            string
@@ -37,7 +44,7 @@ type Pane struct {
 	OnDeath func(error)
 }
 
-func NewPane(renderer ecma48.Renderer, realShell bool, sessionID string) wm.Node {
+func NewPane(renderer ecma48.Renderer, realShell bool, sessionID string, startDir string) wm.Node {
 	shellPath, err := getShellPath()
 	if err != nil {
 		panic(err)
@@ -50,10 +57,15 @@ func NewPane(renderer ecma48.Renderer, realShell bool, sessionID string) wm.Node
 	cmd := exec.Command(shellPath)
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color") // FIXME we should decide whether we want 256color in $TERM
 	cmd.Env = append(cmd.Env, fmt.Sprintf("THREEMUX=%s", sessionID))
+	if startDir != "" {
+		cmd.Dir = startDir
+	}
+	swap := &rendererSwap{target: renderer}
 	t := &Pane{
-		born:     false,
-		renderer: renderer,
-		cmd:      cmd,
+		born:         false,
+		renderer:     swap,
+		rendererSwap: swap,
+		cmd:          cmd,
 	}
 
 	ptmx, err := pty.Start(t.cmd)
@@ -64,13 +76,86 @@ func NewPane(renderer ecma48.Renderer, realShell bool, sessionID string) wm.Node
 
 	parentSetCursor := func(x, y int) {
 		if t.selected {
-			renderer.SetCursor(x+t.renderRect.X, y+t.renderRect.Y)
+			t.renderer.SetCursor(x+t.renderRect.X, y+t.renderRect.Y)
 		}
 	}
 
-	t.vterm = vterm.NewVTerm(renderer, parentSetCursor)
+	t.vterm = vterm.NewVTerm(swap, parentSetCursor)
+	t.vterm.OnOutput = t.notifyActivity
 
 	return t
+}
+
+func (t *Pane) SetRenderer(renderer ecma48.Renderer) {
+	if t.rendererSwap != nil {
+		t.rendererSwap.set(renderer)
+	}
+}
+
+func (t *Pane) SetActivityHandler(fn func()) {
+	t.activityMu.Lock()
+	t.activityHandler = fn
+	t.activityMu.Unlock()
+}
+
+func (t *Pane) notifyActivity() {
+	t.activityMu.Lock()
+	if t.activityHandler == nil || time.Since(t.lastActivity) < 50*time.Millisecond {
+		t.activityMu.Unlock()
+		return
+	}
+	t.lastActivity = time.Now()
+	fn := t.activityHandler
+	t.activityMu.Unlock()
+	fn()
+}
+
+var (
+	ownProcessNameOnce sync.Once
+	ownProcessName     string
+)
+
+func getOwnProcessName() string {
+	ownProcessNameOnce.Do(func() {
+		ownProcessName = processName(os.Getpid())
+	})
+	return ownProcessName
+}
+
+func (t *Pane) foregroundID() int {
+	if t.ptmx != nil {
+		if pgid := foregroundProcessID(t.ptmx); pgid > 0 {
+			return pgid
+		}
+	}
+	if t.cmd != nil && t.cmd.Process != nil {
+		return t.cmd.Process.Pid
+	}
+	return 0
+}
+
+func (t *Pane) Title() string {
+	pid := t.foregroundID()
+	if pid <= 0 {
+		return ""
+	}
+	name := processName(pid)
+	if name == "" {
+		return ""
+	}
+	if t.cmd != nil && t.cmd.Process != nil && pid == t.cmd.Process.Pid && name == getOwnProcessName() {
+		// The forked shell has not exec'd yet; its comm still reports 3mux.
+		return ""
+	}
+	return name
+}
+
+func (t *Pane) WorkingDir() string {
+	pid := t.foregroundID()
+	if pid <= 0 {
+		return ""
+	}
+	return processCwd(pid)
 }
 
 func (t *Pane) SetRenderRect(fullscreen bool, x, y, w, h int) {

@@ -1,0 +1,355 @@
+package wm
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/aaronjanse/3mux/ecma48"
+)
+
+type testRenderer struct{}
+
+func (r *testRenderer) HandleCh(ch ecma48.PositionedChar) {}
+func (r *testRenderer) SetCursor(x, y int)                {}
+func (r *testRenderer) HardRefresh()                      {}
+
+type testPane struct {
+	id       int
+	title    string
+	cwd      string
+	rect     Rect
+	dead     bool
+	renderer ecma48.Renderer
+	death    func(error)
+	paused   bool
+}
+
+func (p *testPane) SetRenderRect(fullscreen bool, x, y, w, h int) {
+	p.rect = Rect{X: x, Y: y, W: w, H: h}
+}
+func (p *testPane) GetRenderRect() Rect            { return p.rect }
+func (p *testPane) Serialize() string              { return fmt.Sprintf("P%d", p.id) }
+func (p *testPane) SetPaused(paused bool)          { p.paused = paused }
+func (p *testPane) SetDeathHandler(fn func(error)) { p.death = fn }
+func (p *testPane) Kill()                          { p.dead = true }
+func (p *testPane) IsDead() bool                   { return p.dead }
+func (p *testPane) UpdateSelection(sel bool)       {}
+func (p *testPane) ToggleSearch()                  {}
+func (p *testPane) ScrollUp()                      {}
+func (p *testPane) ScrollDown()                    {}
+func (p *testPane) HandleStdin(ecma48.Output)      {}
+func (p *testPane) Title() string                  { return p.title }
+func (p *testPane) WorkingDir() string             { return p.cwd }
+func (p *testPane) SetRenderer(r ecma48.Renderer)  { p.renderer = r }
+func (p *testPane) SetActivityHandler(fn func())   {}
+
+var nextID int
+
+func newTestPane(r ecma48.Renderer, startDir string) Node {
+	nextID++
+	return &testPane{id: nextID, cwd: startDir, renderer: r, title: fmt.Sprintf("p%d", nextID)}
+}
+
+func newTestUniverse() *Universe {
+	nextID = 0
+	deadCh := make(chan error, 1)
+	return NewUniverse(&testRenderer{}, true, true, func(err error) { deadCh <- err }, Rect{W: 80, H: 24}, newTestPane)
+}
+
+func paneIDs(w *workspace) []int {
+	ids := []int{}
+	for _, n := range w.contents.collectPanes() {
+		ids = append(ids, n.(*testPane).id)
+	}
+	return ids
+}
+
+func TestWorkspaceLifecycle(t *testing.T) {
+	u := newTestUniverse()
+	if len(u.workspaces) != 1 || u.workspaces[0].number != 1 {
+		t.Fatalf("initial workspaces: %+v", u.Serialize())
+	}
+	u.NewWorkspace()
+	if len(u.workspaces) != 2 || u.selectionIdx != 1 {
+		t.Fatalf("after NewWorkspace: %s", u.Serialize())
+	}
+	if u.workspaces[1].number != 2 {
+		t.Fatalf("expected number 2")
+	}
+	u.NewWorkspace()
+	if u.workspaces[2].number != 3 {
+		t.Fatalf("expected number 3")
+	}
+	u.NextWorkspace()
+	if u.selectionIdx != 0 {
+		t.Fatalf("next should wrap to 0, got %d", u.selectionIdx)
+	}
+	u.PrevWorkspace()
+	if u.selectionIdx != 2 {
+		t.Fatalf("prev should wrap to 2, got %d", u.selectionIdx)
+	}
+	u.SelectWorkspaceNumber(2)
+	if u.selectionIdx != 1 {
+		t.Fatalf("select 2 gave idx %d", u.selectionIdx)
+	}
+	u.SelectWorkspaceNumber(99)
+	if u.selectionIdx != 1 {
+		t.Fatalf("invalid select changed idx")
+	}
+}
+
+func TestMoveWorkspaceReorder(t *testing.T) {
+	u := newTestUniverse()
+	u.NewWorkspace()
+	u.NewWorkspace()
+	// workspaces 1,2,3; active 3
+	u.MoveWorkspace(Left)
+	// window 3 swapped with 2: order should be 1(ws1), 2(old3), 3(old2)
+	if len(u.workspaces) != 3 {
+		t.Fatal("wrong count")
+	}
+	for i, w := range u.workspaces {
+		if w.number != i+1 {
+			t.Fatalf("not sorted: %s", u.Serialize())
+		}
+	}
+	if u.selectionIdx != 1 {
+		t.Fatalf("expected idx 1, got %d", u.selectionIdx)
+	}
+	// move ws2 (at idx1) left across ws1: it takes number 1, ws1 gets 2
+	u.MoveWorkspace(Left)
+	if u.workspaces[0].number != 1 || u.workspaces[1].number != 2 {
+		t.Fatalf("expected sorted numbers 1,2: got idx0=%d idx1=%d", u.workspaces[0].number, u.workspaces[1].number)
+	}
+	if u.selectionIdx != 0 {
+		t.Fatalf("expected idx 0, got %d", u.selectionIdx)
+	}
+	before := u.Serialize()
+	u.MoveWorkspace(Left)
+	if u.Serialize() != before {
+		t.Fatalf("move at edge should be no-op: %s vs %s", before, u.Serialize())
+	}
+}
+
+func TestMovePaneToNewWorkspace(t *testing.T) {
+	u := newTestUniverse()
+	u.AddPane()
+	u.AddPane()
+	// active workspace has 3 panes; selected is last
+	idsBefore := paneIDs(u.workspaces[0])
+	if len(idsBefore) != 3 {
+		t.Fatalf("expected 3 panes, got %v", idsBefore)
+	}
+	selectedID := idsBefore[2]
+	u.MovePaneToNewWorkspace()
+	if len(u.workspaces) != 2 {
+		t.Fatalf("expected 2 workspaces, got %s", u.Serialize())
+	}
+	if u.selectionIdx != 0 {
+		t.Fatalf("focus should stay in source workspace, got %d", u.selectionIdx)
+	}
+	if got := paneIDs(u.workspaces[0]); len(got) != 2 {
+		t.Fatalf("source should have 2 panes, got %v", got)
+	}
+	if _, ok := u.findWorkspaceByNumber(2); !ok {
+		t.Fatalf("expected workspace 2: %s", u.Serialize())
+	}
+	idx2, _ := u.findWorkspaceByNumber(2)
+	ids2 := paneIDs(u.workspaces[idx2])
+	if len(ids2) != 1 || ids2[0] != selectedID {
+		t.Fatalf("moved workspace should contain pane %d, got %v", selectedID, ids2)
+	}
+	if p := u.getSelectedNode(); p == nil {
+		t.Fatal("source should have selection")
+	}
+}
+
+func TestMovePaneToExistingRespawn(t *testing.T) {
+	u := newTestUniverse()
+	u.NewWorkspace()
+	// active workspace 2; move its only pane to workspace 1
+	u.MovePaneToWorkspace(1)
+	if len(u.workspaces) != 2 {
+		t.Fatalf("workspace count changed: %s", u.Serialize())
+	}
+	if u.selectionIdx != 1 {
+		t.Fatalf("focus should stay in source workspace 2, got %d", u.selectionIdx)
+	}
+	// source workspace 2 must have been respawned with a fresh pane
+	if got := paneIDs(u.workspaces[1]); len(got) != 1 {
+		t.Fatalf("source should respawn shell, got %v", got)
+	}
+	// destination workspace 1 now has 2 panes
+	if got := paneIDs(u.workspaces[0]); len(got) != 2 {
+		t.Fatalf("destination should have 2 panes, got %v", got)
+	}
+	// moving to nonexistent / same workspace no-op
+	before := u.Serialize()
+	u.MovePaneToWorkspace(9)
+	u.MovePaneToWorkspace(2)
+	if u.Serialize() != before {
+		t.Fatalf("no-op move changed state: %s vs %s", before, u.Serialize())
+	}
+}
+
+func TestPromptMovePane(t *testing.T) {
+	u := newTestUniverse()
+	u.AddPane()
+	u.NewWorkspace() // workspace 2, active
+	// need a pane in ws2; it has one
+	u.RequestMovePaneToWorkspace()
+	if !u.IsPrompting() {
+		t.Fatal("expected prompt")
+	}
+	if len(u.prompt.candidates) != 1 || u.prompt.candidates[0] != 1 {
+		t.Fatalf("candidates: %v", u.prompt.candidates)
+	}
+	u.HandlePromptEvent(ecma48.Output{Parsed: ecma48.CtrlChar{Char: 'M'}})
+	if u.IsPrompting() {
+		t.Fatal("prompt should close")
+	}
+	if len(u.workspaces) != 2 {
+		t.Fatal("count changed")
+	}
+	// ws1 had 2 panes + 1 moved = 3; ws2 respawned 1
+	if len(paneIDs(u.workspaces[0])) != 3 {
+		t.Fatalf("dest panes: %v", paneIDs(u.workspaces[0]))
+	}
+	if len(paneIDs(u.workspaces[1])) != 1 {
+		t.Fatalf("source panes: %v", paneIDs(u.workspaces[1]))
+	}
+	// escape cancels
+	u.RequestMovePaneToWorkspace()
+	u.HandlePromptEvent(ecma48.Output{Parsed: ecma48.Esc{}})
+	if u.IsPrompting() {
+		t.Fatal("esc should cancel")
+	}
+}
+
+func TestKillWorkspaceConfirm(t *testing.T) {
+	u := newTestUniverse()
+	u.NewWorkspace()
+	u.NewWorkspace()
+	// active ws3
+	u.RequestKillWorkspace()
+	if !u.IsPrompting() {
+		t.Fatal("expected confirm prompt")
+	}
+	// 'n' cancels
+	u.HandlePromptEvent(ecma48.Output{Parsed: ecma48.Char{Rune: 'n'}})
+	if u.IsPrompting() || len(u.workspaces) != 3 {
+		t.Fatal("n should cancel")
+	}
+	u.RequestKillWorkspace()
+	u.HandlePromptEvent(ecma48.Output{Parsed: ecma48.Char{Rune: 'y'}})
+	if len(u.workspaces) != 2 {
+		t.Fatalf("expected 2 workspaces: %s", u.Serialize())
+	}
+	// killed active ws3; focus should clamp to idx1 (ws2)
+	if u.selectionIdx != 1 || u.workspaces[1].number != 2 {
+		t.Fatalf("expected focus on ws2: %s", u.Serialize())
+	}
+	// verifying killed pane marked dead
+	// create fresh workspace -> lowest free should be 3
+	u.NewWorkspace()
+	if _, ok := u.findWorkspaceByNumber(3); !ok {
+		t.Fatalf("expected reused number 3: %s", u.Serialize())
+	}
+}
+
+func TestPromotePanes(t *testing.T) {
+	u := newTestUniverse()
+	u.AddPane()
+	u.AddPane() // 3 panes, selected index 2
+	selected := u.getSelectedNode().(*testPane)
+	u.PromotePanes()
+	if len(u.workspaces) != 3 {
+		t.Fatalf("expected 3 workspaces: %s", u.Serialize())
+	}
+	for i, w := range u.workspaces {
+		if w.number != i+1 {
+			t.Fatalf("numbers wrong: %s", u.Serialize())
+		}
+		if len(paneIDs(w)) != 1 {
+			t.Fatalf("workspace should hold 1 pane: %s", u.Serialize())
+		}
+	}
+	if got := u.getSelectedNode(); got != selected {
+		t.Fatalf("focus should be on old selected pane")
+	}
+	// single pane promote no-op
+	before := u.Serialize()
+	u.PromotePanes()
+	if u.Serialize() != before {
+		t.Fatalf("promote single pane should be no-op")
+	}
+}
+
+func TestPaneDeathClosesWorkspace(t *testing.T) {
+	u := newTestUniverse()
+	u.NewWorkspace() // ws2 active
+	// simulate pane death in active ws2
+	p := u.getSelectedNode().(*testPane)
+	p.dead = true
+	p.death(nil)
+	// handleChildDeath calls into split -> workspaceDied; may need wait? synchronous call chain
+	if len(u.workspaces) != 1 {
+		t.Fatalf("expected ws closed on last pane death: %s", u.Serialize())
+	}
+	if u.selectionIdx != 0 {
+		t.Fatalf("selection idx: %d", u.selectionIdx)
+	}
+	// last workspace death ends universe
+	last := u.getSelectedNode().(*testPane)
+	last.dead = true
+	last.death(nil)
+	if len(u.workspaces) != 0 {
+		t.Fatalf("expected no workspaces: %s", u.Serialize())
+	}
+}
+
+func TestStatusBarClick(t *testing.T) {
+	u := newTestUniverse()
+	u.NewWorkspace()
+	u.NewWorkspace()
+	u.SelectWorkspaceNumber(1) // back to idx0, gated active
+	if len(u.statusTabs) != 3 {
+		t.Fatalf("tabs: %+v", u.statusTabs)
+	}
+	tab := u.statusTabs[2]
+	if !u.SelectWorkspaceAtCoords(tab.x0, u.contentRect().H+1) {
+		t.Fatal("click not handled")
+	}
+	if u.selectionIdx != 2 {
+		t.Fatalf("click select idx %d", u.selectionIdx)
+	}
+	// click blank status row is swallowed
+	if !u.SelectWorkspaceAtCoords(0, u.contentRect().H+1) {
+		t.Fatal("blank status click not handled")
+	}
+}
+
+func TestTitleAndCwdInheritance(t *testing.T) {
+	u := newTestUniverse()
+	orig := u.getSelectedNode().(*testPane)
+	orig.cwd = "/tmp/foo"
+	orig.title = "vim"
+	u.refreshTitlesLocked()
+	if u.workspaces[0].title != "vim" {
+		t.Fatalf("title %q", u.workspaces[0].title)
+	}
+	if got := u.workspaces[0].label(); got != "1:vim" {
+		t.Fatalf("label %q", got)
+	}
+	u.NewWorkspace()
+	// new pane should inherit cwd
+	np := u.getSelectedNode().(*testPane)
+	if np.cwd != "/tmp/foo" {
+		t.Fatalf("expected inherited cwd, got %q", np.cwd)
+	}
+	u.AddPane()
+	np2 := u.getSelectedNode().(*testPane)
+	if np2.cwd != "/tmp/foo" {
+		t.Fatalf("split pane should inherit cwd, got %q", np2.cwd)
+	}
+}

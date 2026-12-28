@@ -50,7 +50,21 @@ func (v *VTerm) forceRefreshCursor() {
 	if v.IsPaused {
 		return
 	}
-	v.parentSetCursor(v.Cursor.X, v.Cursor.Y)
+	x := v.Cursor.X
+	y := v.Cursor.Y
+	if x >= v.w {
+		x = v.w - 1
+	}
+	if y >= v.h {
+		y = v.h - 1
+	}
+	if x < 0 {
+		x = 0
+	}
+	if y < 0 {
+		y = 0
+	}
+	v.parentSetCursor(x, y)
 }
 
 // scrollUp shifts screen contents up and adds blank lines to the bottom of the screen.
@@ -161,11 +175,17 @@ func (v *VTerm) shiftCursorY(diff int) {
 }
 
 func (v *VTerm) setChar(x, y int, r rune) {
-	if x >= v.w {
+	if x < 0 || x >= v.w {
 		return
 	}
-	if y >= v.h {
+	if y < 0 || y >= v.h {
 		return
+	}
+	for len(v.Screen) <= y {
+		v.Screen = append(v.Screen, blankRow(v.w))
+	}
+	for len(v.Screen[y]) <= x {
+		v.Screen[y] = append(v.Screen[y], ecma48.StyledChar{Rune: ' '})
 	}
 	v.Screen[y][x] = ecma48.StyledChar{Rune: r, Style: v.Cursor.Style}
 	if !v.usingSlowRefresh {
@@ -203,13 +223,11 @@ func (v *VTerm) putChar(ch rune, wide bool) {
 		Style:  v.Cursor.Style,
 	}
 
-	yDiff := v.Cursor.Y - len(v.Screen) + 1
-	if yDiff > 0 {
-		v.Screen = append(v.Screen, make([][]ecma48.StyledChar, yDiff)...)
+	for len(v.Screen) <= v.Cursor.Y {
+		v.Screen = append(v.Screen, blankRow(v.w))
 	}
-	xDiff := v.Cursor.X - len(v.Screen[v.Cursor.Y]) + 1
-	if xDiff > 0 {
-		v.Screen[v.Cursor.Y] = append(v.Screen[v.Cursor.Y], make([]ecma48.StyledChar, xDiff)...)
+	for len(v.Screen[v.Cursor.Y]) <= v.Cursor.X+rWidth-1 {
+		v.Screen[v.Cursor.Y] = append(v.Screen[v.Cursor.Y], ecma48.StyledChar{Rune: ' '})
 	}
 
 	v.Screen[v.Cursor.Y][v.Cursor.X] = char
@@ -247,8 +265,12 @@ func (v *VTerm) RedrawWindow() {
 }
 
 func (v *VTerm) forceRedrawWindow() {
-	if v.ScrollbackPos < v.h {
-		for y := 0; y < v.h-v.ScrollbackPos; y++ {
+	scrollPos := v.ScrollbackPos
+	if v.UsingAltScreen {
+		scrollPos = 0
+	}
+	if scrollPos < v.h {
+		for y := 0; y < v.h-scrollPos; y++ {
 			for x := 0; x < v.w; x++ {
 				var line []ecma48.StyledChar
 				if y < len(v.Screen) {
@@ -267,7 +289,7 @@ func (v *VTerm) forceRedrawWindow() {
 						IsWide:   line[x].IsWide,
 						PrevWide: line[x].PrevWide,
 						Cursor: ecma48.Cursor{
-							X: v.x + x, Y: v.y + y + v.ScrollbackPos, Style: line[x].Style,
+							X: v.x + x, Y: v.y + y + scrollPos, Style: line[x].Style,
 						},
 					}
 					v.renderer.HandleCh(ch)
@@ -275,7 +297,7 @@ func (v *VTerm) forceRedrawWindow() {
 					ch = ecma48.PositionedChar{
 						Rune: ' ',
 						Cursor: ecma48.Cursor{
-							X: v.x + x, Y: v.y + y + v.ScrollbackPos, Style: ecma48.Style{},
+							X: v.x + x, Y: v.y + y + scrollPos, Style: ecma48.Style{},
 						},
 					}
 					v.renderer.HandleCh(ch)
@@ -289,14 +311,14 @@ func (v *VTerm) forceRedrawWindow() {
 		v.RefreshCursor()
 	}
 
-	if v.ScrollbackPos > 0 {
-		numLinesVisible := v.ScrollbackPos
-		if v.ScrollbackPos > v.h {
+	if !v.UsingAltScreen && scrollPos > 0 {
+		numLinesVisible := scrollPos
+		if scrollPos > v.h {
 			numLinesVisible = v.h
 		}
 		for y := 0; y < numLinesVisible; y++ {
 			for x := 0; x < v.w; x++ {
-				idx := len(v.Scrollback) - v.ScrollbackPos + y - 1
+				idx := len(v.Scrollback) - scrollPos + y - 1
 
 				if x < len(v.Scrollback[idx]) {
 					ch := ecma48.PositionedChar{

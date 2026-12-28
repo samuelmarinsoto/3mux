@@ -199,8 +199,30 @@ enable-status-bar = true
 
 [keys]
 
-new-pane  = ['Alt+N', 'Alt+Enter']
+new-workspace  = ['Alt+Enter']
+new-pane  = ['Alt+N']
 kill-pane = ['Alt+Shift+Q']
+kill-workspace = ['Alt+Shift+W']
+
+next-workspace = ['Alt+]']
+prev-workspace = ['Alt+[']
+
+move-workspace-left  = ['Alt+{']
+move-workspace-right = ['Alt+}']
+
+select-workspace-1 = ['Alt+1']
+select-workspace-2 = ['Alt+2']
+select-workspace-3 = ['Alt+3']
+select-workspace-4 = ['Alt+4']
+select-workspace-5 = ['Alt+5']
+select-workspace-6 = ['Alt+6']
+select-workspace-7 = ['Alt+7']
+select-workspace-8 = ['Alt+8']
+select-workspace-9 = ['Alt+9']
+
+move-pane-to-new-workspace = ['Alt+Shift+N']
+move-pane-to-workspace = ['Alt+Shift+M']
+promote-panes = ['Alt+W']
 
 toggle-fullscreen = ['Alt+Shift+F']
 toggle-search = ['Alt+/']
@@ -249,6 +271,21 @@ split-pane-vert  = ['%']
 split-pane-horiz = ['"']
 move-pane-left   = ['{']
 move-pane-right  = ['}']
+
+new-workspace  = ['c']
+next-workspace = ['n']
+prev-workspace = ['p']
+kill-workspace = ['&']
+
+select-workspace-1 = ['1']
+select-workspace-2 = ['2']
+select-workspace-3 = ['3']
+select-workspace-4 = ['4']
+select-workspace-5 = ['5']
+select-workspace-6 = ['6']
+select-workspace-7 = ['7']
+select-workspace-8 = ['8']
+select-workspace-9 = ['9']
 
 # [modes.screen]
 # mode-start  = ['Ctrl+A']

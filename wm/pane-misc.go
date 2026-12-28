@@ -6,6 +6,9 @@ func (u *Universe) ToggleSearch() {
 	u.wmOpMutex.Lock()
 	defer u.wmOpMutex.Unlock()
 
+	if len(u.workspaces) == 0 {
+		return
+	}
 	u.workspaces[u.selectionIdx].contents.ToggleSearch()
 }
 
@@ -17,6 +20,9 @@ func (s *split) ToggleSearch() {
 }
 
 func (u *Universe) ScrollUp() {
+	if len(u.workspaces) == 0 {
+		return
+	}
 	u.workspaces[u.selectionIdx].contents.ScrollUp()
 }
 func (s *split) ScrollUp() {
@@ -27,6 +33,9 @@ func (s *split) ScrollUp() {
 }
 
 func (u *Universe) ScrollDown() {
+	if len(u.workspaces) == 0 {
+		return
+	}
 	u.workspaces[u.selectionIdx].contents.ScrollDown()
 }
 func (s *split) ScrollDown() {
@@ -34,6 +43,9 @@ func (s *split) ScrollDown() {
 }
 
 func (u *Universe) HandleStdin(in ecma48.Output) {
+	if len(u.workspaces) == 0 {
+		return
+	}
 	u.workspaces[u.selectionIdx].contents.HandleStdin(in)
 }
 func (s *split) HandleStdin(in ecma48.Output) {

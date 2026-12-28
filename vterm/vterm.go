@@ -37,6 +37,7 @@ type VTerm struct {
 
 	UsingAltScreen bool
 	screenBackup   [][]ecma48.StyledChar
+	altCursorSaved ecma48.Cursor
 
 	NeedsRedraw bool
 
@@ -57,6 +58,8 @@ type VTerm struct {
 	ChangePause   chan bool
 	IsPaused      bool
 	DebugSlowMode bool
+
+	OnOutput func()
 }
 
 // NewVTerm returns a VTerm ready to be used by its exported methods
@@ -102,26 +105,74 @@ func (v *VTerm) Kill() {
 	v.usingSlowRefresh = false
 }
 
+func blankRow(w int) []ecma48.StyledChar {
+	row := make([]ecma48.StyledChar, w)
+	for i := range row {
+		row[i].Rune = ' '
+	}
+	return row
+}
+
+func makeBlankScreen(w, h int) [][]ecma48.StyledChar {
+	screen := make([][]ecma48.StyledChar, h)
+	for y := range screen {
+		screen[y] = blankRow(w)
+	}
+	return screen
+}
+
+func resizeScreen(screen [][]ecma48.StyledChar, w, h int) [][]ecma48.StyledChar {
+	if len(screen) > h {
+		screen = screen[len(screen)-h:]
+	}
+	for len(screen) < h {
+		screen = append(screen, blankRow(w))
+	}
+	for y := range screen {
+		row := screen[y]
+		if len(row) > w {
+			row = row[:w]
+		}
+		for len(row) < w {
+			row = append(row, ecma48.StyledChar{Rune: ' '})
+		}
+		screen[y] = row
+	}
+	return screen
+}
+
 // Reshape safely updates a VTerm's width & height
 func (v *VTerm) Reshape(x, y, w, h int) {
+	if w < 1 {
+		w = 1
+	}
+	if h < 1 {
+		h = 1
+	}
+
 	v.x = x
 	v.y = y
 
-	if len(v.Screen) > h {
-		diff := len(v.Screen) - h
-		v.Scrollback = append(v.Scrollback, v.Screen[:diff]...)
-		v.Screen = v.Screen[diff:]
-	}
-
-	for y := 0; y < len(v.Screen); y++ {
-		for x := 0; x <= w; x++ {
-			if x >= len(v.Screen[y]) {
-				v.Screen[y] = append(v.Screen[y], ecma48.StyledChar{Rune: ' ', Style: ecma48.Style{}})
-			}
+	if v.UsingAltScreen {
+		v.screenBackup = resizeScreen(v.screenBackup, w, h)
+		v.Screen = resizeScreen(v.Screen, w, h)
+	} else {
+		if len(v.Screen) > h {
+			diff := len(v.Screen) - h
+			v.Scrollback = append(v.Scrollback, v.Screen[:diff]...)
+			v.Screen = v.Screen[diff:]
 		}
+		v.Screen = resizeScreen(v.Screen, w, h)
 	}
 
-	if v.scrollingRegion.top == 0 && v.scrollingRegion.bottom == v.h {
+	oldH := v.h
+	if v.scrollingRegion.top == 0 && v.scrollingRegion.bottom == oldH {
+		v.scrollingRegion.bottom = h
+	} else if v.scrollingRegion.bottom > h {
+		v.scrollingRegion.bottom = h
+	}
+	if v.scrollingRegion.top >= v.scrollingRegion.bottom {
+		v.scrollingRegion.top = 0
 		v.scrollingRegion.bottom = h
 	}
 

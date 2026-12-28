@@ -19,9 +19,10 @@ type split struct {
 	Dead    bool
 	newPane NewPaneFunc
 	u       *Universe
+	w       *workspace
 }
 
-func newSplit(renderer ecma48.Renderer, u *Universe, onDeath func(error), rect Rect, verticallyStacked bool, selectionIdx int, children []Node, newPane NewPaneFunc) *split {
+func newSplit(renderer ecma48.Renderer, u *Universe, w *workspace, onDeath func(error), rect Rect, verticallyStacked bool, selectionIdx int, children []Node, newPane NewPaneFunc, startDir string) *split {
 	s := &split{
 		verticallyStacked: verticallyStacked,
 		renderer:          renderer,
@@ -30,10 +31,11 @@ func newSplit(renderer ecma48.Renderer, u *Universe, onDeath func(error), rect R
 		selectionIdx:      selectionIdx,
 		renderRect:        rect,
 		u:                 u,
+		w:                 w,
 	}
 
 	if children == nil {
-		children = []Node{newPane(renderer)}
+		children = []Node{newPane(renderer, startDir)}
 	}
 
 	childSize := 1 / float32(len(children))
@@ -47,6 +49,23 @@ func newSplit(renderer ecma48.Renderer, u *Universe, onDeath func(error), rect R
 	}
 	return s
 }
+
+func (s *split) Title() string {
+	return ""
+}
+
+func (s *split) WorkingDir() string {
+	return ""
+}
+
+func (s *split) SetRenderer(renderer ecma48.Renderer) {
+	s.renderer = renderer
+	for _, n := range s.elements {
+		n.contents.SetRenderer(renderer)
+	}
+}
+
+func (s *split) SetActivityHandler(fn func()) {}
 
 func (s *split) IsDead() bool {
 	return s.Dead

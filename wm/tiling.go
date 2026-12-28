@@ -1,6 +1,8 @@
 package wm
 
 import (
+	"fmt"
+
 	"github.com/aaronjanse/3mux/ecma48"
 )
 
@@ -40,6 +42,10 @@ type Node interface {
 	ScrollUp()
 	ScrollDown()
 	HandleStdin(ecma48.Output)
+	Title() string
+	WorkingDir() string
+	SetRenderer(ecma48.Renderer)
+	SetActivityHandler(func())
 }
 
 type Container interface {
@@ -60,11 +66,21 @@ type Container interface {
 	Node
 }
 
-type NewPaneFunc func(ecma48.Renderer) Node
+type NewPaneFunc func(ecma48.Renderer, string) Node
 
 var FuncNames = map[string]func(*Universe){
 	"new-pane":  func(u *Universe) { u.AddPane() },
 	"kill-pane": func(u *Universe) { u.KillPane() },
+
+	"new-workspace":              func(u *Universe) { u.NewWorkspace() },
+	"kill-workspace":             func(u *Universe) { u.RequestKillWorkspace() },
+	"next-workspace":             func(u *Universe) { u.NextWorkspace() },
+	"prev-workspace":             func(u *Universe) { u.PrevWorkspace() },
+	"move-pane-to-new-workspace": func(u *Universe) { u.MovePaneToNewWorkspace() },
+	"move-pane-to-workspace":     func(u *Universe) { u.RequestMovePaneToWorkspace() },
+	"promote-panes":              func(u *Universe) { u.PromotePanes() },
+	"move-workspace-left":        func(u *Universe) { u.MoveWorkspace(Left) },
+	"move-workspace-right":       func(u *Universe) { u.MoveWorkspace(Right) },
 
 	"split-pane-horiz": func(u *Universe) { u.AddPaneTmux(false) },
 	"split-pane-vert":  func(u *Universe) { u.AddPaneTmux(true) },
@@ -92,4 +108,16 @@ var FuncNames = map[string]func(*Universe){
 
 	"cycle-selection-forward":  func(u *Universe) { u.CycleSelection(true) },
 	"cycle-selection-backward": func(u *Universe) { u.CycleSelection(false) },
+}
+
+func init() {
+	for i := 1; i <= 9; i++ {
+		n := i
+		FuncNames[fmt.Sprintf("select-workspace-%d", n)] = func(u *Universe) {
+			u.SelectWorkspaceNumber(n)
+		}
+		FuncNames[fmt.Sprintf("move-pane-to-workspace-%d", n)] = func(u *Universe) {
+			u.MovePaneToWorkspace(n)
+		}
+	}
 }

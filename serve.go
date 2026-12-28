@@ -7,6 +7,7 @@ import (
 	"net"
 	"runtime/debug"
 	"syscall"
+	"time"
 
 	"github.com/aaronjanse/3mux/ecma48"
 	"github.com/aaronjanse/3mux/pane"
@@ -29,8 +30,8 @@ func serve(sessionInfo *SessionInfo) error {
 
 	shutdown := make(chan error)
 
-	newPane := func(renderer ecma48.Renderer) wm.Node {
-		return pane.NewPane(renderer, true, sessionInfo.uuid)
+	newPane := func(renderer ecma48.Renderer, startDir string) wm.Node {
+		return pane.NewPane(renderer, true, sessionInfo.uuid, startDir)
 	}
 
 	u := wm.NewUniverse(renderer,
@@ -46,6 +47,9 @@ func serve(sessionInfo *SessionInfo) error {
 			}()
 		}, wm.Rect{X: 0, Y: 0, W: 50, H: 20}, newPane)
 	defer u.Kill()
+
+	titleTicker := time.NewTicker(500 * time.Millisecond)
+	defer titleTicker.Stop()
 
 	stdin := make(chan ecma48.Output, 64)
 	defer close(stdin)
@@ -85,6 +89,7 @@ func serve(sessionInfo *SessionInfo) error {
 			log.Println("Detaching...")
 
 			renderer.UpdateOut(-1)
+			u.CancelPrompt()
 			parser.Shutdown <- nil
 			stdinPoller.Close()
 
@@ -105,12 +110,26 @@ func serve(sessionInfo *SessionInfo) error {
 
 	for {
 		select {
+		case <-u.ActivityChan():
+			u.RefreshWorkspaceTitles()
+		case <-titleTicker.C:
+			u.RefreshWorkspaceTitles()
 		case next := <-stdin:
 			human := humanify(next)
 			log.Println("Keypress:", human)
 
 			if human == "Ctrl+Q" {
 				return nil
+			}
+
+			if u.IsPrompting() {
+				switch next.Parsed.(type) {
+				case ecma48.MouseDown, ecma48.MouseUp, ecma48.MouseDrag, ecma48.ScrollUp, ecma48.ScrollDown:
+					u.CancelPrompt()
+				default:
+					u.HandlePromptEvent(next)
+				}
+				break
 			}
 
 			if seiveMouseEvents(u, human, next) {

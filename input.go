@@ -8,16 +8,25 @@ import (
 )
 
 var mouseDownX, mouseDownY int
+var mouseDownOnStatus bool
 
 // seiveMouseEvents processes mouse events and returns true if the data should *not* be passed downstream
 func seiveMouseEvents(u *wm.Universe, human string, obj ecma48.Output) bool {
 	switch ev := obj.Parsed.(type) {
 	case ecma48.MouseDown:
-		u.SelectAtCoords(ev.X, ev.Y)
 		mouseDownX = ev.X
 		mouseDownY = ev.Y
+		if u.SelectWorkspaceAtCoords(ev.X, ev.Y) {
+			mouseDownOnStatus = true
+			return true
+		}
+		mouseDownOnStatus = false
+		u.SelectAtCoords(ev.X, ev.Y)
 	case ecma48.MouseUp:
-		u.DragBorder(mouseDownX, mouseDownY, ev.X, ev.Y)
+		if !mouseDownOnStatus {
+			u.DragBorder(mouseDownX, mouseDownY, ev.X, ev.Y)
+		}
+		mouseDownOnStatus = false
 	case ecma48.MouseDrag:
 		// do nothing
 	case ecma48.ScrollUp:

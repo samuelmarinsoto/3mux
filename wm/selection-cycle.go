@@ -4,6 +4,9 @@ func (u *Universe) CycleSelection(forwards bool) {
 	u.wmOpMutex.Lock()
 	defer u.wmOpMutex.Unlock()
 
+	if len(u.workspaces) == 0 {
+		return
+	}
 	u.workspaces[u.selectionIdx].contents.cycleSelection(forwards)
 }
 

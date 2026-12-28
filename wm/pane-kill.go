@@ -4,13 +4,17 @@ func (u *Universe) KillPane() {
 	u.wmOpMutex.Lock()
 	defer u.wmOpMutex.Unlock()
 
-	allDead := u.workspaces[u.selectionIdx].killPane()
+	if len(u.workspaces) == 0 {
+		return
+	}
+	w := u.activeWorkspace()
+	allDead := w.killPane()
 	if !allDead {
 		u.refreshRenderRect()
 		u.updateSelection()
-	} else {
-		u.onDeath(nil)
+		return
 	}
+	u.removeWorkspaceAtIndexLocked(u.selectionIdx, false)
 }
 
 func (s *workspace) killPane() (dead bool) {

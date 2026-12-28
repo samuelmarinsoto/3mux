@@ -4,6 +4,9 @@ func (u *Universe) ToggleFullscreen() {
 	u.wmOpMutex.Lock()
 	defer u.wmOpMutex.Unlock()
 
+	if len(u.workspaces) == 0 {
+		return
+	}
 	u.workspaces[u.selectionIdx].toggleFullscreen()
 	u.redrawAllLines()
 	u.drawSelectionBorder()

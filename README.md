@@ -8,6 +8,9 @@
 
 * batteries included
 * i3-like keybindings
+* workspaces (like tmux windows / sway workspaces)
+  * numbered, auto-titled tabs in the status bar
+  * switch by key or click, move panes between workspaces
 * session management
   * optionally interactive
   * self-documenting
@@ -22,7 +25,16 @@
 
 | Key(s) | Description
 |-------:|:------------
-|<kbd>Alt+Enter</kbd><br><kbd>Alt+N</kbd> | Create a new pane
+|<kbd>Alt+Enter</kbd> | Create a new workspace
+|<kbd>Alt+N</kbd> | Create a new pane
+|<kbd>Alt+Shift+Q</kbd> | Close the selected pane
+|<kbd>Alt+Shift+W</kbd> | Close the current workspace (prompts y/n)
+|<kbd>Alt+[</kbd> / <kbd>Alt+]</kbd> | Previous / next workspace
+|<kbd>Alt+1</kbd>..<kbd>Alt+9</kbd> | Jump to workspace number
+|<kbd>Alt+{</kbd> / <kbd>Alt+}</kbd> | Move workspace left / right in the tab list
+|<kbd>Alt+W</kbd> | Promote every pane in the workspace to its own workspace
+|<kbd>Alt+Shift+N</kbd> | Move selected pane to a new workspace
+|<kbd>Alt+Shift+M</kbd> | Move selected pane to an existing workspace (pick with <kbd>[</kbd>/<kbd>]</kbd> or digits, Enter confirms, Esc cancels)
 |<kbd>Alt+Shift+F</kbd> | Make the selected pane fullscreen. Useful for copying text
 |<kbd>Alt+&larr;/&darr;/&uarr;/&rarr;</kbd><br><kbd>Alt+h/j/k/l</kbd> | Select an adjacent pane
 |<kbd>Alt+Shift+&larr;/&darr;/&uarr;/&rarr;</kbd><br><kbd>Alt+Shift+h/j/k/l</kbd> | Move the selected pane
@@ -40,6 +52,10 @@
 |<kbd>Ctrl+b %</kbd> | Split vertically
 |<kbd>Ctrl+b {</kbd> | Move pane left
 |<kbd>Ctrl+b }</kbd> | Move pane right
+|<kbd>Ctrl+b c</kbd> | Create a new workspace
+|<kbd>Ctrl+b n</kbd> / <kbd>Ctrl+b p</kbd> | Next / previous workspace
+|<kbd>Ctrl+b &amp;</kbd> | Close the current workspace (prompts y/n)
+|<kbd>Ctrl+b 1</kbd>..<kbd>Ctrl+b 9</kbd> | Jump to workspace number
 
 ### Supported screen Bindings
 
@@ -84,7 +100,7 @@ Preferences > Profiles > Keys > Option Key > Esc+
 
 ### Miscellaneous
 
-3mux searches `XDG_CONFIG_HOME` to find its config. If it cannot, it writes a config to `~/.config/3mux/config.toml` upon the first run. Modifiers in shortcuts (e.g. `Alt`) are case-insensitive.
+3mux searches `XDG_CONFIG_HOME` to find its config. If it cannot, it writes a config to `~/.config/3mux/config.toml` upon the first run. Modifiers in shortcuts (e.g. `Alt`) are case-insensitive. Existing config files are not merged with new defaults, so add the new workspace bindings manually if you already have a `config.toml`.
 
 You can detect if you're running a script inside 3mux by checking if `THREEMUX` is equal to `1`.
 

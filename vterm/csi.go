@@ -9,40 +9,38 @@ import (
 func (v *VTerm) handleEraseInDisplay(directive int) {
 	switch directive {
 	case 0: // clear from Cursor to end of screen
-		for i := v.Cursor.X; i < len(v.Screen[v.Cursor.Y]); i++ {
-			v.setChar(i, v.Cursor.Y, ' ')
-		}
-		if v.Cursor.Y+1 < len(v.Screen) {
-			for j := v.Cursor.Y + 1; j < len(v.Screen); j++ {
-				for i := 0; i < len(v.Screen[j]); i++ {
+		if v.Cursor.Y >= 0 && v.Cursor.Y < v.h {
+			for i := v.Cursor.X; i < v.w; i++ {
+				v.setChar(i, v.Cursor.Y, ' ')
+			}
+			for j := v.Cursor.Y + 1; j < v.h; j++ {
+				for i := 0; i < v.w; i++ {
 					v.setChar(i, j, ' ')
 				}
 			}
 		}
 	case 1: // clear from Cursor to beginning of screen
-		for j := 0; j < v.Cursor.Y; j++ {
-			for i := 0; i < len(v.Screen[j]); i++ {
-				v.setChar(i, j, ' ')
+		if v.Cursor.Y >= 0 && v.Cursor.Y < v.h {
+			for i := 0; i <= v.Cursor.X && i < v.w; i++ {
+				v.setChar(i, v.Cursor.Y, ' ')
+			}
+			for j := 0; j < v.Cursor.Y; j++ {
+				for i := 0; i < v.w; i++ {
+					v.setChar(i, j, ' ')
+				}
 			}
 		}
 	case 2: // clear entire screen (and move Cursor to top left?)
-		for i := 0; i < v.h; i++ {
-			if i >= len(v.Screen) {
-				newLine := make([]ecma48.StyledChar, v.w)
-				for x := range newLine {
-					newLine[x].Style = v.Cursor.Style
-				}
-				v.Screen = append(v.Screen, newLine)
-			}
-			for j := range v.Screen[i] {
-				v.setChar(j, i, ' ')
+		for j := 0; j < v.h; j++ {
+			for i := 0; i < v.w; i++ {
+				v.setChar(i, j, ' ')
 			}
 		}
 		v.setCursorPos(0, 0)
 	case 3: // clear entire screen and delete all lines saved in scrollback buffer
 		v.Scrollback = [][]ecma48.StyledChar{}
-		for j := range v.Screen {
-			for i := range v.Screen[j] {
+		for j := 0; j < v.h; j++ {
+			for i := 0; i < v.w; i++ {
 				v.setChar(i, j, ' ')
 			}
 		}
@@ -54,22 +52,30 @@ func (v *VTerm) handleEraseInDisplay(directive int) {
 }
 
 func (v *VTerm) handleEraseInLine(directive int) {
-	var min, max int
+	if v.Cursor.Y < 0 || v.Cursor.Y >= v.h {
+		return
+	}
+	min, max := 0, 0
 	switch directive {
 	case 0: // clear from Cursor to end of line
 		min = v.Cursor.X
-		max = len(v.Screen[v.Cursor.Y])
+		max = v.w
 	case 1: // clear from Cursor to beginning of line
 		min = 0
 		max = v.Cursor.X + 1
 	case 2: // clear entire line; Cursor position remains the same
 		min = 0
-		max = len(v.Screen[v.Cursor.Y])
+		max = v.w
 	default:
 		log.Printf("Unrecognized erase in line directive: %d", directive)
 		return
 	}
-
+	if min < 0 {
+		min = 0
+	}
+	if max > v.w {
+		max = v.w
+	}
 	for i := min; i < max; i++ {
 		v.setChar(i, v.Cursor.Y, ' ')
 	}

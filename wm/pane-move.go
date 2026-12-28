@@ -8,6 +8,9 @@ func (u *Universe) MoveWindow(dir Direction) error {
 	u.wmOpMutex.Lock()
 	defer u.wmOpMutex.Unlock()
 
+	if len(u.workspaces) == 0 {
+		return nil
+	}
 	err := u.workspaces[u.selectionIdx].moveWindow(dir)
 	if err != nil {
 		return err
@@ -25,13 +28,13 @@ func (s *workspace) moveWindow(dir Direction) error {
 	if bubble {
 		if dir == Up || dir == Left {
 			s.contents = newSplit(
-				s.renderer, s.contents.u, s.handleChildDeath, s.renderRect,
-				(dir == Up), 0, []Node{p, s.contents}, s.newPane,
+				s.renderer, s.u, s, s.handleChildDeath, s.renderRect,
+				(dir == Up), 0, []Node{p, s.contents}, s.newPane, "",
 			)
 		} else {
 			s.contents = newSplit(
-				s.renderer, s.contents.u, s.handleChildDeath, s.renderRect,
-				(dir == Down), 1, []Node{s.contents, p}, s.newPane,
+				s.renderer, s.u, s, s.handleChildDeath, s.renderRect,
+				(dir == Down), 1, []Node{s.contents, p}, s.newPane, "",
 			)
 		}
 	}

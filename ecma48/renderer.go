@@ -3,6 +3,7 @@ package ecma48
 type Renderer interface {
 	HandleCh(PositionedChar)
 	SetCursor(x, y int)
+	HardRefresh()
 }
 
 // A PositionedChar is a Char with a specific location on the screen

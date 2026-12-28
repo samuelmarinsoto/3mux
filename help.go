@@ -18,10 +18,18 @@ USAGE:
     3mux kill <name>      Kill a session
 
 SHORTCUTS:
-	Alt+N/Alt+Enter   Create new pane
+	Alt+Enter         Create new workspace
+	Alt+N             Create new pane
 	Alt+Shift+Q       Close pane
+	Alt+Shift+W       Close workspace
 	Alt+Shift+F       Make pane fullscreen
 	Alt+Shift+Arrow   Move pane
 	Alt+Arrow         Move selection
+	Alt+[ / Alt+]     Previous / next workspace
+	Alt+1..9          Jump to workspace
+	Alt+W             Promote all panes to workspaces
+	Alt+Shift+N       Move pane to new workspace
+	Alt+Shift+M       Move pane to existing workspace
+	Alt+{ / Alt+}     Move workspace left / right
 	Alt+/             Toggle search
 `

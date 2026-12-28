@@ -21,11 +21,14 @@ func (v *VTerm) useSlowRefresh() {
 
 	go func() {
 		ticker := time.NewTicker(time.Millisecond * 250)
+		defer ticker.Stop()
 
 		for range ticker.C {
-			if !v.usingSlowRefresh || v.IsPaused {
-				ticker.Stop()
+			if !v.usingSlowRefresh {
 				return
+			}
+			if v.IsPaused {
+				continue
 			}
 
 			v.forceRedrawWindow()
@@ -35,5 +38,10 @@ func (v *VTerm) useSlowRefresh() {
 }
 
 func (v *VTerm) useFastRefresh() {
+	if !v.usingSlowRefresh {
+		return
+	}
 	v.usingSlowRefresh = false
+	v.forceRedrawWindow()
+	v.forceRefreshCursor()
 }

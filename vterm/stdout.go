@@ -127,15 +127,26 @@ func (v *VTerm) ProcessStdout(input *bufio.Reader) {
 				case 1049, 1047, 47:
 					if x.On {
 						if !v.UsingAltScreen {
-							// TODO: reshape if needed
 							v.screenBackup = v.Screen
+							v.altCursorSaved = v.Cursor
+							v.Screen = makeBlankScreen(v.w, v.h)
+							v.UsingAltScreen = true
+							v.ScrollbackPos = 0
+							v.scrollingRegion = ScrollingRegion{top: 0, bottom: v.h}
+							v.forceRedrawWindow()
+							v.forceRefreshCursor()
 						}
 					} else {
 						if v.UsingAltScreen {
 							v.Screen = v.screenBackup
+							v.screenBackup = nil
+							v.UsingAltScreen = false
+							v.Cursor = v.altCursorSaved
+							v.scrollingRegion = ScrollingRegion{top: 0, bottom: v.h}
+							v.forceRedrawWindow()
+							v.forceRefreshCursor()
 						}
 					}
-					v.UsingAltScreen = x.On
 				default:
 					log.Printf("Unrecognized DEC Private Mode: %d", x.Code)
 				}
@@ -282,6 +293,10 @@ func (v *VTerm) ProcessStdout(input *bufio.Reader) {
 				log.Printf("?? %q", output.Raw)
 			default:
 				log.Printf("Unrecognized parser output: %+v", x)
+			}
+
+			if v.OnOutput != nil {
+				v.OnOutput()
 			}
 		}
 	}

@@ -4,6 +4,9 @@ func (u *Universe) MoveSelection(d Direction) {
 	u.wmOpMutex.Lock()
 	defer u.wmOpMutex.Unlock()
 
+	if len(u.workspaces) == 0 {
+		return
+	}
 	u.workspaces[u.selectionIdx].moveSelection(d)
 	u.refreshRenderRect()
 	u.updateSelection()

@@ -4,6 +4,9 @@ func (u *Universe) ResizePane(d Direction) {
 	u.wmOpMutex.Lock()
 	defer u.wmOpMutex.Unlock()
 
+	if len(u.workspaces) == 0 {
+		return
+	}
 	u.workspaces[u.selectionIdx].resizePane(d)
 	u.refreshRenderRect()
 }
